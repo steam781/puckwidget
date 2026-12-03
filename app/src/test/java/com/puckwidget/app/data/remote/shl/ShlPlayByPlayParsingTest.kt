@@ -107,7 +107,17 @@ class ShlPlayByPlayParsingTest {
         assertEquals(6800, parsed.attendance)
         assertEquals(3, parsed.events.size)
 
-        val goal = parsed.events[0]
+        // Sorted chronologically: P3 18:59 -> OT 02:18 -> OT 02:27
+        val penalty = parsed.events[0]
+        assertEquals(PlayEventType.PENALTY, penalty.type)
+        assertEquals("HOOK • 2 min", penalty.detailLabel)
+
+        val shot = parsed.events[1]
+        assertEquals(PlayEventType.SHOT, shot.type)
+        assertTrue(shot.isHomeTeam)
+        assertEquals(107f, shot.locationX)
+
+        val goal = parsed.events[2]
         assertEquals(PlayEventType.GOAL, goal.type)
         assertFalse(goal.isHomeTeam)
         assertEquals("Lauri Pajuniemi", goal.playerName)
@@ -115,15 +125,46 @@ class ShlPlayByPlayParsingTest {
         assertEquals(57f, goal.locationX)
         assertEquals(-12f, goal.locationY)
         assertEquals("EQ", goal.detailLabel)
+    }
 
-        val shot = parsed.events[1]
-        assertEquals(PlayEventType.SHOT, shot.type)
-        assertTrue(shot.isHomeTeam)
-        assertEquals(107f, shot.locationX)
+    @Test
+    fun parsePlayByPlay_placesTrailingPeriodEndMarkersInChronologicalOrder() {
+        // Mirrors real SHL API output: gameplay events in reverse order, followed by period markers at the end.
+        val realShlOrderJson = """
+            [
+              {"eventId": 134, "eventUuid": "gk-in", "type": "goalkeeper", "period": 3, "time": "18:29", "isEntering": true,
+               "eventTeam": {"teamCode": "SKE", "place": "away"}, "player": {"firstName": "Linus", "familyName": "Söderström"}},
+              {"eventId": 133, "eventUuid": "g-p3", "type": "goal", "period": 3, "time": "18:29", "goalStatus": "EQ",
+               "eventTeam": {"teamCode": "HV71", "place": "home"}, "homeGoals": 2, "awayGoals": 2},
+              {"eventId": 140, "eventUuid": "g-ot", "type": "goal", "period": 4, "time": "01:55", "goalStatus": "EQ",
+               "eventTeam": {"teamCode": "SKE", "place": "away"}, "homeGoals": 2, "awayGoals": 3},
+              {"eventId": 10, "eventUuid": "g-p1", "type": "goal", "period": 1, "time": "03:13", "goalStatus": "EQ",
+               "eventTeam": {"teamCode": "SKE", "place": "away"}, "homeGoals": 0, "awayGoals": 1},
+              {"type": "period", "period": 1, "started": true, "finished": true},
+              {"type": "period", "period": 2, "started": true, "finished": true},
+              {"type": "period", "period": 3, "started": true, "finished": true},
+              {"type": "period", "period": 4, "started": true, "finished": true}
+            ]
+        """.trimIndent()
 
-        val penalty = parsed.events[2]
-        assertEquals(PlayEventType.PENALTY, penalty.type)
-        assertEquals("HOOK • 2 min", penalty.detailLabel)
+        val events = ShlParser.parsePlayByPlay(realShlOrderJson, homeTeamCode = "HV71").events
+        assertEquals(8, events.size)
+
+        // Exact chronological sequence:
+        // P1 03:13 Goal -> End of Period 1 -> End of Period 2 -> P3 18:29 Goal -> P3 18:29 GK in -> End of Period 3 -> OT 01:55 Goal -> End of Overtime
+        assertEquals("g-p1", events[0].id)
+        assertEquals(PlayEventType.PERIOD, events[1].type)
+        assertEquals("End of Period 1", events[1].detailLabel)
+        assertEquals(PlayEventType.PERIOD, events[2].type)
+        assertEquals("End of Period 2", events[2].detailLabel)
+        assertEquals("g-p3", events[3].id)
+        assertEquals("gk-in", events[4].id)
+        assertEquals("Goalkeeper in", events[4].detailLabel)
+        assertEquals(PlayEventType.PERIOD, events[5].type)
+        assertEquals("End of Period 3", events[5].detailLabel)
+        assertEquals("g-ot", events[6].id)
+        assertEquals(PlayEventType.PERIOD, events[7].type)
+        assertEquals("End of Overtime", events[7].detailLabel)
     }
 
     @Test

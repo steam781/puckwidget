@@ -207,7 +207,8 @@ data class ShlPbpEventDto(
     val offence: String? = null,
     val variant: ShlPbpPenaltyVariantDto? = null,
     val finished: Boolean? = null,
-    val started: Boolean? = null
+    val started: Boolean? = null,
+    val isEntering: Boolean? = null
 )
 
 @Serializable

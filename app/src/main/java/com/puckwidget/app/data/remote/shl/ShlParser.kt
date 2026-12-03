@@ -252,6 +252,14 @@ object ShlParser {
         val rawEvents = json.decodeFromString<List<ShlPbpEventDto>>(rawJson)
         val attendance = rawEvents.firstNotNullOfOrNull { it.attendance?.takeIf { n -> n > 0 } }
 
+        data class SortableEvent(
+            val event: PlayByPlayEvent,
+            val period: Int,
+            val sortSeconds: Int,
+            val eventId: Int,
+            val originalIndex: Int
+        )
+
         val mapped = rawEvents.mapIndexedNotNull { idx, dto ->
             val eventType = when (dto.type.lowercase().trim()) {
                 "goal" -> PlayEventType.GOAL
@@ -260,6 +268,10 @@ object ShlParser {
                 "goalkeeper" -> PlayEventType.GOALKEEPER
                 "period" -> PlayEventType.PERIOD
                 else -> return@mapIndexedNotNull null
+            }
+
+            if (eventType == PlayEventType.PERIOD && dto.started == false && dto.finished != true) {
+                return@mapIndexedNotNull null
             }
 
             val teamCode = (dto.eventTeam?.teamCode?.takeIf { it.isNotBlank() }
@@ -286,6 +298,12 @@ object ShlParser {
                         .takeIf { it.isNotBlank() }
                 }
 
+            val periodDisplayName = when (dto.period) {
+                4 -> "Overtime"
+                5 -> "Shootout"
+                else -> "Period ${dto.period}"
+            }
+
             val detailLabel = when (eventType) {
                 PlayEventType.GOAL -> buildString {
                     val status = dto.goalStatus?.trim().orEmpty()
@@ -303,19 +321,30 @@ object ShlParser {
                     dto.offence?.trim()?.takeIf { it.isNotBlank() },
                     dto.variant?.description?.trim()?.takeIf { it.isNotBlank() }
                 ).joinToString(" • ").takeIf { it.isNotBlank() }
+                PlayEventType.GOALKEEPER -> when (dto.isEntering) {
+                    true -> "Goalkeeper in"
+                    false -> "Goalkeeper out"
+                    null -> null
+                }
                 PlayEventType.PERIOD -> when {
-                    dto.finished == true -> "End of Period ${dto.period}"
-                    dto.started == true -> "Start of Period ${dto.period}"
-                    else -> "Period ${dto.period}"
+                    dto.finished == true -> "End of $periodDisplayName"
+                    dto.started == true -> "Start of $periodDisplayName"
+                    else -> periodDisplayName
                 }
                 else -> null
             }
 
-            PlayByPlayEvent(
+            val clockText = dto.time.trim()
+            val sortSeconds = when (eventType) {
+                PlayEventType.PERIOD -> if (dto.finished == true) Int.MAX_VALUE else -1
+                else -> parseClockSeconds(clockText)
+            }
+
+            val event = PlayByPlayEvent(
                 id = dto.eventUuid.ifBlank { "ev_${dto.eventId ?: idx}" },
                 type = eventType,
                 period = dto.period,
-                clock = dto.time.trim(),
+                clock = clockText,
                 teamCode = teamCode,
                 isHomeTeam = isHome,
                 playerName = playerFullName,
@@ -329,12 +358,37 @@ object ShlParser {
                 isEmptyNet = dto.isEmptyNetGoal,
                 isPenaltyShot = dto.isPenaltyShot
             )
+
+            SortableEvent(
+                event = event,
+                period = dto.period,
+                sortSeconds = sortSeconds,
+                eventId = dto.eventId ?: Int.MAX_VALUE,
+                originalIndex = idx
+            )
         }
+            .sortedWith(
+                compareBy<SortableEvent>(
+                    { it.period },
+                    { it.sortSeconds },
+                    { it.eventId },
+                    { it.originalIndex }
+                )
+            )
+            .map { it.event }
 
         return ParsedPlayByPlay(
             events = mapped,
             attendance = attendance
         )
+    }
+
+    private fun parseClockSeconds(clock: String): Int {
+        val parts = clock.split(":")
+        if (parts.size != 2) return 0
+        val minutes = parts[0].trim().toIntOrNull() ?: return 0
+        val seconds = parts[1].trim().toIntOrNull() ?: return 0
+        return minutes * 60 + seconds
     }
 
     fun parseExtendedTeamStats(rawJson: String): List<GameStatComparison> {

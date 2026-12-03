@@ -912,9 +912,10 @@ private fun PlayByPlayTimelineTab(
     onJumpToRink: (PlayByPlayEvent) -> Unit
 ) {
     var filterMode by remember { mutableStateOf("KEY") } // KEY, GOALS, PENALTIES, ALL
+    var newestFirst by remember(detail.game.id) { mutableStateOf(detail.game.status.isLive) }
 
-    val filtered = remember(detail.playByPlay, filterMode) {
-        detail.playByPlay.filter { ev ->
+    val filtered = remember(detail.playByPlay, filterMode, newestFirst) {
+        val base = detail.playByPlay.filter { ev ->
             when (filterMode) {
                 "GOALS" -> ev.type == PlayEventType.GOAL
                 "PENALTIES" -> ev.type == PlayEventType.PENALTY
@@ -924,6 +925,7 @@ private fun PlayByPlayTimelineTab(
                     ev.type == PlayEventType.PERIOD
             }
         }
+        if (newestFirst) base.asReversed() else base
     }
 
     LazyColumn(
@@ -933,6 +935,13 @@ private fun PlayByPlayTimelineTab(
     ) {
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    FilterChip(
+                        selected = newestFirst,
+                        onClick = { newestFirst = !newestFirst },
+                        label = { Text(if (newestFirst) "↓ Latest" else "↑ 1st → Final") }
+                    )
+                }
                 item {
                     FilterChip(selected = filterMode == "KEY", onClick = { filterMode = "KEY" }, label = { Text("Key Events") })
                 }
