@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PuckWidget</string>
+    <string name="widget_games_name">Hockey Games &amp; Scores</string>
+    <string name="widget_games_description">Live scores, today\'s slate, and upcoming SHL games on your home screen.</string>
+    <string name="widget_standings_name">Hockey Standings Table</string>
+    <string name="widget_standings_description">Scrollable SHL league table with playoff and relegation zones.</string>
+    <string name="widget_spotlight_name">Favorite Team Spotlight</string>
+    <string name="widget_spotlight_description">Track your team\'s next or live game alongside current rank and points.</string>
+</resources>

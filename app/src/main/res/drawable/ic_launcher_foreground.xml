@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Hockey puck cylinder -->
+    <path
+        android:fillColor="#E2F1FF"
+        android:pathData="M30,56 C30,50 40.7,45 54,45 C67.3,45 78,50 78,56 L78,65 C78,71 67.3,76 54,76 C40.7,76 30,71 30,65 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M30,56 C30,50 40.7,45 54,45 C67.3,45 78,50 78,56 C78,62 67.3,67 54,67 C40.7,67 30,62 30,56 Z" />
+    <!-- Ice reflection highlight -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.85"
+        android:pathData="M41,53 C44,50.5 50,49.5 57,50 C52,52 46,53.5 41,53 Z" />
+    <!-- Subtle Swedish gold accent ring on top -->
+    <path
+        android:fillColor="#FACC15"
+        android:pathData="M48,34 L60,34 L54,41 Z" />
+</vector>
