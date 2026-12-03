@@ -22,7 +22,6 @@ import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.color.ColorProvider as DayNightColorProvider
-import androidx.glance.unit.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.ContentScale
@@ -36,7 +35,9 @@ import androidx.glance.material3.ColorProviders
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import com.puckwidget.app.R
+import com.puckwidget.app.domain.FormOutcome
 import com.puckwidget.app.domain.model.StandingZone
 import com.puckwidget.app.ui.MainActivity
 import com.puckwidget.app.ui.theme.LivePulseColor
@@ -67,6 +68,7 @@ fun PuckGlanceTheme(content: @Composable () -> Unit) {
 object WidgetFormatters {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
     private val dayTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH)
+    private val shortDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 
     fun formatUpdatedTime(epochMs: Long): String {
         if (epochMs <= 0L) return "Tap refresh"
@@ -87,6 +89,27 @@ object WidgetFormatters {
         return Instant.ofEpochMilli(epochMs)
             .atZone(ZoneId.systemDefault())
             .format(dayTimeFormatter)
+    }
+
+    fun formatShortDate(epochMs: Long): String {
+        if (epochMs <= 0L) return ""
+        return Instant.ofEpochMilli(epochMs)
+            .atZone(ZoneId.systemDefault())
+            .format(shortDateFormatter)
+    }
+
+    fun formatCountdownOrTime(startEpochMs: Long, nowEpochMs: Long = System.currentTimeMillis()): String {
+        if (startEpochMs <= 0L) return "TBD"
+        val diffMin = (startEpochMs - nowEpochMs) / 60_000L
+        return when {
+            diffMin in 1..59 -> "in ${diffMin}m"
+            diffMin in 60..359 -> {
+                val h = diffMin / 60
+                val m = diffMin % 60
+                if (m == 0L) "in ${h}h" else "in ${h}h ${m}m"
+            }
+            else -> formatDayAndTime(startEpochMs)
+        }
     }
 
     fun formatGoalDiff(diff: Int): String = if (diff > 0) "+$diff" else diff.toString()
@@ -125,6 +148,13 @@ fun zoneColorProvider(zone: StandingZone): ColorProvider = when (zone) {
 
 val LiveBadgeColorProvider: ColorProvider = DayNightColorProvider(day = LivePulseColor, night = Color(0xFFF87171))
 val OnLiveBadgeColorProvider: ColorProvider = DayNightColorProvider(day = Color.White, night = Color(0xFF1A0000))
+val RankUpColorProvider: ColorProvider = DayNightColorProvider(day = Color(0xFF15803D), night = Color(0xFF4ADE80))
+val RankDownColorProvider: ColorProvider = DayNightColorProvider(day = Color(0xFFDC2626), night = Color(0xFFF87171))
+val FormWinColorProvider: ColorProvider = DayNightColorProvider(day = Color(0xFF16A34A), night = Color(0xFF22C55E))
+val FormOtWinColorProvider: ColorProvider = DayNightColorProvider(day = Color(0xFF0D9488), night = Color(0xFF2DD4BF))
+val FormOtLossColorProvider: ColorProvider = DayNightColorProvider(day = Color(0xFFD97706), night = Color(0xFFFBBF24))
+val FormLossColorProvider: ColorProvider = DayNightColorProvider(day = Color(0xFFDC2626), night = Color(0xFFEF4444))
+val OnSolidBadgeColorProvider: ColorProvider = DayNightColorProvider(day = Color.White, night = Color(0xFF0B1117))
 
 @Composable
 fun WidgetHeader(
@@ -132,10 +162,11 @@ fun WidgetHeader(
     title: String,
     updatedText: String,
     hasLive: Boolean,
-    onTitleClick: Action
+    onTitleClick: Action,
+    compact: Boolean = false
 ) {
     Row(
-        modifier = GlanceModifier.fillMaxWidth().padding(bottom = 8.dp),
+        modifier = GlanceModifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
@@ -146,11 +177,11 @@ fun WidgetHeader(
                 modifier = GlanceModifier
                     .background(if (hasLive) LiveBadgeColorProvider else GlanceTheme.colors.primaryContainer)
                     .cornerRadius(8.dp)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = leagueBadge,
+                    text = if (hasLive && !compact) "$leagueBadge • LIVE" else leagueBadge,
                     style = TextStyle(
                         color = if (hasLive) OnLiveBadgeColorProvider else GlanceTheme.colors.onPrimaryContainer,
                         fontSize = 10.sp,
@@ -164,36 +195,43 @@ fun WidgetHeader(
                 text = title,
                 style = TextStyle(
                     color = GlanceTheme.colors.onSurface,
-                    fontSize = 13.sp,
+                    fontSize = if (compact) 12.sp else 13.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 maxLines = 1
             )
         }
-        Text(
-            text = updatedText,
-            style = TextStyle(
-                color = GlanceTheme.colors.onSurfaceVariant,
-                fontSize = 10.sp
-            ),
-            maxLines = 1
-        )
-        Spacer(GlanceModifier.width(4.dp))
-        Box(
-            modifier = GlanceModifier
-                .size(26.dp)
-                .cornerRadius(13.dp)
-                .background(GlanceTheme.colors.secondaryContainer)
-                .clickable(actionRunCallback<RefreshWidgetsAction>()),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_refresh),
-                contentDescription = "Refresh",
-                colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
-                modifier = GlanceModifier.size(16.dp)
+        if (!compact && updatedText.isNotBlank()) {
+            Text(
+                text = updatedText,
+                style = TextStyle(
+                    color = GlanceTheme.colors.onSurfaceVariant,
+                    fontSize = 10.sp
+                ),
+                maxLines = 1
             )
+            Spacer(GlanceModifier.width(4.dp))
         }
+        RefreshIconButton(size = if (compact) 22.dp else 26.dp)
+    }
+}
+
+@Composable
+fun RefreshIconButton(size: Dp = 26.dp) {
+    Box(
+        modifier = GlanceModifier
+            .size(size)
+            .cornerRadius(size / 2)
+            .background(GlanceTheme.colors.secondaryContainer)
+            .clickable(actionRunCallback<RefreshWidgetsAction>()),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            provider = ImageProvider(R.drawable.ic_refresh),
+            contentDescription = "Refresh",
+            colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
+            modifier = GlanceModifier.size(size * 0.6f)
+        )
     }
 }
 
@@ -228,5 +266,70 @@ fun WidgetTeamCrest(
                 maxLines = 1
             )
         }
+    }
+}
+
+@Composable
+fun RankDeltaBadge(rankDelta: Int) {
+    if (rankDelta == 0) return
+    val text = if (rankDelta > 0) "▲$rankDelta" else "▼${-rankDelta}"
+    val color = if (rankDelta > 0) RankUpColorProvider else RankDownColorProvider
+    Text(
+        text = text,
+        style = TextStyle(
+            color = color,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold
+        ),
+        maxLines = 1
+    )
+}
+
+@Composable
+fun LivePointsDeltaPill(pointsDelta: Int) {
+    if (pointsDelta <= 0) return
+    Box(
+        modifier = GlanceModifier
+            .background(LiveBadgeColorProvider)
+            .cornerRadius(5.dp)
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "+$pointsDelta",
+            style = TextStyle(
+                color = OnLiveBadgeColorProvider,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun FormOutcomeDot(outcome: FormOutcome, size: Dp = 18.dp) {
+    val bg = when (outcome) {
+        FormOutcome.WIN -> FormWinColorProvider
+        FormOutcome.OT_WIN -> FormOtWinColorProvider
+        FormOutcome.OT_LOSS -> FormOtLossColorProvider
+        FormOutcome.LOSS -> FormLossColorProvider
+    }
+    Box(
+        modifier = GlanceModifier
+            .size(size)
+            .cornerRadius(size / 2)
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = outcome.shortLabel,
+            style = TextStyle(
+                color = OnSolidBadgeColorProvider,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            maxLines = 1
+        )
     }
 }

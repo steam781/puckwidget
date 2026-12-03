@@ -33,6 +33,11 @@ interface PreferencesStore {
     suspend fun getSpotlightTeamForWidget(appWidgetId: Int): String?
     suspend fun setSpotlightTeamForWidget(appWidgetId: Int, teamCode: String)
     suspend fun clearSpotlightTeamForWidget(appWidgetId: Int)
+    suspend fun getDashboardTabForWidget(appWidgetId: Int): String
+    suspend fun setDashboardTabForWidget(appWidgetId: Int, tab: String)
+    suspend fun getCutlineModeForWidget(appWidgetId: Int): String
+    suspend fun setCutlineModeForWidget(appWidgetId: Int, mode: String)
+    suspend fun clearWidgetPrefs(appWidgetId: Int)
 }
 
 class UserPreferencesRepository(
@@ -48,6 +53,8 @@ class UserPreferencesRepository(
         val LAST_SYNC_EPOCH_MS = longPreferencesKey("last_sync_epoch_ms")
         val SEASON_LABEL = stringPreferencesKey("season_label")
         fun spotlightWidgetTeam(widgetId: Int) = stringPreferencesKey("spotlight_team_$widgetId")
+        fun dashboardWidgetTab(widgetId: Int) = stringPreferencesKey("dashboard_tab_$widgetId")
+        fun cutlineWidgetMode(widgetId: Int) = stringPreferencesKey("cutline_mode_$widgetId")
     }
 
     override val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -103,6 +110,36 @@ class UserPreferencesRepository(
     override suspend fun clearSpotlightTeamForWidget(appWidgetId: Int) {
         dataStore.edit { prefs ->
             prefs.remove(Keys.spotlightWidgetTeam(appWidgetId))
+        }
+    }
+
+    override suspend fun getDashboardTabForWidget(appWidgetId: Int): String {
+        val prefs = dataStore.data.first()
+        return prefs[Keys.dashboardWidgetTab(appWidgetId)] ?: "overview"
+    }
+
+    override suspend fun setDashboardTabForWidget(appWidgetId: Int, tab: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.dashboardWidgetTab(appWidgetId)] = tab
+        }
+    }
+
+    override suspend fun getCutlineModeForWidget(appWidgetId: Int): String {
+        val prefs = dataStore.data.first()
+        return prefs[Keys.cutlineWidgetMode(appWidgetId)] ?: "playoff"
+    }
+
+    override suspend fun setCutlineModeForWidget(appWidgetId: Int, mode: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.cutlineWidgetMode(appWidgetId)] = mode
+        }
+    }
+
+    override suspend fun clearWidgetPrefs(appWidgetId: Int) {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.spotlightWidgetTeam(appWidgetId))
+            prefs.remove(Keys.dashboardWidgetTab(appWidgetId))
+            prefs.remove(Keys.cutlineWidgetMode(appWidgetId))
         }
     }
 }

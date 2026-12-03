@@ -9,5 +9,9 @@ object WidgetUpdater {
         runCatching { GamesWidget().updateAll(appContext) }
         runCatching { StandingsWidget().updateAll(appContext) }
         runCatching { TeamSpotlightWidget().updateAll(appContext) }
+        runCatching { DashboardWidget().updateAll(appContext) }
+        runCatching { MiniScoreWidget().updateAll(appContext) }
+        runCatching { TeamFormScheduleWidget().updateAll(appContext) }
+        runCatching { CutlineWidget().updateAll(appContext) }
     }
 }

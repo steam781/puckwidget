@@ -80,6 +80,13 @@ class HockeyRepositoryTest {
         override suspend fun clearSpotlightTeamForWidget(appWidgetId: Int) {
             widgetTeams.remove(appWidgetId)
         }
+        override suspend fun getDashboardTabForWidget(appWidgetId: Int): String = "overview"
+        override suspend fun setDashboardTabForWidget(appWidgetId: Int, tab: String) {}
+        override suspend fun getCutlineModeForWidget(appWidgetId: Int): String = "playoff"
+        override suspend fun setCutlineModeForWidget(appWidgetId: Int, mode: String) {}
+        override suspend fun clearWidgetPrefs(appWidgetId: Int) {
+            widgetTeams.remove(appWidgetId)
+        }
     }
 
     private fun sampleSnapshot() = SeasonSnapshot(

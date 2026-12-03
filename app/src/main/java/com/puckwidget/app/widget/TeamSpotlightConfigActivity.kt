@@ -109,7 +109,7 @@ class TeamSpotlightConfigActivity : ComponentActivity() {
                                                 val container = applicationContext.appContainer
                                                 container.preferencesRepository
                                                     .setSpotlightTeamForWidget(appWidgetId, team.code)
-                                                TeamSpotlightWidget().updateAll(applicationContext)
+                                                WidgetUpdater.updateAllWidgets(applicationContext)
                                                 val resultIntent = Intent().putExtra(
                                                     AppWidgetManager.EXTRA_APPWIDGET_ID,
                                                     appWidgetId

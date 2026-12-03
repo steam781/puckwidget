@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
@@ -47,20 +48,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.puckwidget.app.data.prefs.UserPreferences
+import com.puckwidget.app.domain.FormOutcome
+import com.puckwidget.app.domain.LiveStandingRow
+import com.puckwidget.app.domain.LiveStandingsResult
 import com.puckwidget.app.domain.MatchdaySelector
+import com.puckwidget.app.domain.TeamFormCalculator
+import com.puckwidget.app.domain.TeamFormSummary
 import com.puckwidget.app.domain.model.HockeyGame
 import com.puckwidget.app.domain.model.HockeyTeam
 import com.puckwidget.app.domain.model.LeagueId
-import com.puckwidget.app.domain.model.StandingRow
 import com.puckwidget.app.ui.components.TeamLogoImage
 import com.puckwidget.app.ui.standings.zoneColor
+import com.puckwidget.app.ui.theme.LivePulseColor
+import com.puckwidget.app.ui.theme.ZonePlayInColor
+import com.puckwidget.app.ui.theme.ZonePlayoffColor
+import com.puckwidget.app.ui.theme.ZoneRelegationColor
+import com.puckwidget.app.widget.CutlineWidgetReceiver
+import com.puckwidget.app.widget.DashboardWidgetReceiver
 import com.puckwidget.app.widget.GamesWidgetReceiver
+import com.puckwidget.app.widget.MiniScoreWidgetReceiver
 import com.puckwidget.app.widget.StandingsWidgetReceiver
+import com.puckwidget.app.widget.TeamFormScheduleWidgetReceiver
 import com.puckwidget.app.widget.TeamSpotlightWidgetReceiver
 import com.puckwidget.app.widget.WidgetFormatters
 import java.time.Instant
@@ -74,7 +89,7 @@ private val syncTimestampFormatter = DateTimeFormatter.ofPattern("MMM d, HH:mm",
 @Composable
 fun WidgetsSettingsScreen(
     games: List<HockeyGame>,
-    standings: List<StandingRow>,
+    liveStandings: LiveStandingsResult,
     teams: List<HockeyTeam>,
     preferences: UserPreferences,
     availableLeagues: List<LeagueId>,
@@ -88,22 +103,30 @@ fun WidgetsSettingsScreen(
     var showTeamPicker by remember { mutableStateOf(false) }
     var showManualPinHelp by remember { mutableStateOf<String?>(null) }
 
+    val nowMs = System.currentTimeMillis()
     val favoriteTeam = teams.firstOrNull {
         it.code.equals(preferences.favoriteTeamCode, ignoreCase = true)
     }
     val sampleMatchday = remember(games) {
-        MatchdaySelector.selectWidgetGames(games, System.currentTimeMillis())
+        MatchdaySelector.selectWidgetGames(games, nowMs)
     }
-    val spotlightTeamCode = preferences.favoriteTeamCode ?: standings.firstOrNull()?.teamCode
-    val spotlightStanding = standings.firstOrNull {
-        it.teamCode.equals(spotlightTeamCode, ignoreCase = true)
+    val spotlightTeamCode = preferences.favoriteTeamCode
+        ?: liveStandings.rows.firstOrNull()?.row?.teamCode
+    val spotlightStanding = liveStandings.rows.firstOrNull {
+        it.row.teamCode.equals(spotlightTeamCode, ignoreCase = true)
     }
     val spotlightSelection = remember(games, spotlightTeamCode) {
+        spotlightTeamCode?.let { MatchdaySelector.selectTeamSpotlightGame(games, it, nowMs) }
+    }
+    val spotlightForm = remember(games, spotlightTeamCode) {
         if (spotlightTeamCode != null) {
-            MatchdaySelector.selectTeamSpotlightGame(games, spotlightTeamCode, System.currentTimeMillis())
+            TeamFormCalculator.computeForm(games, spotlightTeamCode, nowMs, lastN = 5, upcomingN = 3)
         } else {
-            null
+            TeamFormSummary(emptyList(), null, emptyList())
         }
+    }
+    val cutlines = remember(liveStandings.rows) {
+        TeamFormCalculator.extractCutlineGroups(liveStandings.rows)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -120,27 +143,107 @@ fun WidgetsSettingsScreen(
         ) {
             item {
                 Text(
-                    text = "Home Screen Widgets",
+                    text = "Home Screen Widgets (7 Adaptive Sizes)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Material You widgets adapt automatically to your wallpaper and Light/Dark mode.",
+                    text = "Drag any widget's handles to scale features up or down. Tables automatically switch to Live Standings during games.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            // 1. Games & Live Scores Widget Card
+            // 1. NEW: All-in-One Hockey Hub Widget
+            item {
+                WidgetShowcaseCard(
+                    title = "All-in-One Hockey Hub",
+                    sizeBadge = "3×3 → 5×5 • Interactive Tabs",
+                    description = "Combines your club banner, live scores, and live table with tap-to-switch Overview / Games / Live Table tabs right on your home screen.",
+                    onAddClick = {
+                        if (!requestPinWidget(context, DashboardWidgetReceiver::class.java)) {
+                            showManualPinHelp = "All-in-One Hockey Hub"
+                        }
+                    }
+                ) {
+                    DashboardPreview(
+                        favStanding = spotlightStanding,
+                        favForm = spotlightForm,
+                        games = sampleMatchday.games.take(2),
+                        isLiveTable = liveStandings.isLiveActive
+                    )
+                }
+            }
+
+            // 2. NEW: Mini Score & Countdown Pill
+            item {
+                WidgetShowcaseCard(
+                    title = "Mini Score & Countdown Pill",
+                    sizeBadge = "2×1 → 5×1 • 1-Row Strip",
+                    description = "Sleek single-row home screen bar. Stretch wider to reveal team crests, live table ranks, and one-tap refresh.",
+                    onAddClick = {
+                        if (!requestPinWidget(context, MiniScoreWidgetReceiver::class.java)) {
+                            showManualPinHelp = "Mini Score & Countdown"
+                        }
+                    }
+                ) {
+                    MiniScorePreview(game = spotlightSelection?.featuredGame ?: sampleMatchday.games.firstOrNull())
+                }
+            }
+
+            // 3. UPGRADED: Favorite Team Spotlight
+            item {
+                WidgetShowcaseCard(
+                    title = "Favorite Team Spotlight",
+                    sizeBadge = "2×1 → 4×4 • Progressive",
+                    description = "Scales from a compact 2×1 pill up to 4×4 with Last 5 form dots, upcoming fixtures, and a 3-team Live Table slice around your club.",
+                    onAddClick = {
+                        if (!requestPinWidget(context, TeamSpotlightWidgetReceiver::class.java)) {
+                            showManualPinHelp = "Favorite Team Spotlight"
+                        }
+                    }
+                ) {
+                    TeamSpotlightPreview(
+                        standing = spotlightStanding,
+                        label = spotlightSelection?.label ?: "NEXT GAME",
+                        game = spotlightSelection?.featuredGame,
+                        teamCode = spotlightTeamCode,
+                        form = spotlightForm
+                    )
+                }
+            }
+
+            // 4. UPGRADED: Live Standings Table
+            item {
+                WidgetShowcaseCard(
+                    title = "Live Standings Table",
+                    sizeBadge = "2×2 → 5×5 • Auto Live",
+                    description = "Automatically switches to Live Table during games with ▲/▼ rank movement and +pts. Stretch wide for W, GF:GA & zone legend.",
+                    onAddClick = {
+                        if (!requestPinWidget(context, StandingsWidgetReceiver::class.java)) {
+                            showManualPinHelp = "Hockey Live Standings"
+                        }
+                    }
+                ) {
+                    StandingsWidgetPreview(
+                        rows = liveStandings.rows.take(4),
+                        isLive = liveStandings.isLiveActive,
+                        favoriteTeamCode = preferences.favoriteTeamCode
+                    )
+                }
+            }
+
+            // 5. UPGRADED: Games & Live Scores
             item {
                 WidgetShowcaseCard(
                     title = "Games & Live Scores",
-                    sizeBadge = "4×2 • Resizable",
-                    description = "Today's slate, live period clock, and next matchday scores with tap-to-refresh.",
+                    sizeBadge = "2×2 → 5×5 • Resizable",
+                    description = "Compact 2×2 match ticker up to expanded 4×4 cards with full club names, arenas, rounds, and live period clocks.",
                     onAddClick = {
-                        val pinned = requestPinWidget(context, GamesWidgetReceiver::class.java)
-                        if (!pinned) showManualPinHelp = "Hockey Games & Scores"
+                        if (!requestPinWidget(context, GamesWidgetReceiver::class.java)) {
+                            showManualPinHelp = "Hockey Games & Scores"
+                        }
                     }
                 ) {
                     GamesWidgetPreview(
@@ -151,40 +254,41 @@ fun WidgetsSettingsScreen(
                 }
             }
 
-            // 2. Standings Widget Card
+            // 6. NEW: Team Form & Schedule
             item {
                 WidgetShowcaseCard(
-                    title = "Standings Table",
-                    sizeBadge = "4×3 • Scrollable",
-                    description = "Full 14-team SHL table with playoff, play-in, and relegation zone markers.",
+                    title = "Team Form & Schedule",
+                    sizeBadge = "3×2 → 5×4 • Multi-Club",
+                    description = "Tracks Last 5 form dots, current win/loss streak, recent scores, and upcoming fixtures for any chosen SHL club.",
                     onAddClick = {
-                        val pinned = requestPinWidget(context, StandingsWidgetReceiver::class.java)
-                        if (!pinned) showManualPinHelp = "Hockey Standings Table"
+                        if (!requestPinWidget(context, TeamFormScheduleWidgetReceiver::class.java)) {
+                            showManualPinHelp = "Team Form & Schedule"
+                        }
                     }
                 ) {
-                    StandingsWidgetPreview(
-                        standings = standings.take(4),
-                        favoriteTeamCode = preferences.favoriteTeamCode
+                    FormSchedulePreview(
+                        teamCode = spotlightTeamCode,
+                        teamName = spotlightStanding?.row?.teamName ?: "SHL",
+                        form = spotlightForm
                     )
                 }
             }
 
-            // 3. Favorite Team Spotlight Widget Card
+            // 7. NEW: Playoff & Relegation Cutlines
             item {
                 WidgetShowcaseCard(
-                    title = "Favorite Team Spotlight",
-                    sizeBadge = "2×2 or 4×2 • Multi-instance",
-                    description = "Compact tracker for your club's rank, points, and live or next game.",
+                    title = "Playoff & Relegation Cutlines",
+                    sizeBadge = "3×2 → 5×4 • Live Race",
+                    description = "Follows the Top-6 Quarterfinal, Play-In (7–10), and Relegation Play-Out (13–14) cutlines live. Tall mode shows both races at once.",
                     onAddClick = {
-                        val pinned = requestPinWidget(context, TeamSpotlightWidgetReceiver::class.java)
-                        if (!pinned) showManualPinHelp = "Favorite Team Spotlight"
+                        if (!requestPinWidget(context, CutlineWidgetReceiver::class.java)) {
+                            showManualPinHelp = "Playoff & Relegation Cutlines"
+                        }
                     }
                 ) {
-                    TeamSpotlightPreview(
-                        standing = spotlightStanding,
-                        label = spotlightSelection?.label ?: "NEXT GAME",
-                        game = spotlightSelection?.featuredGame,
-                        teamCode = spotlightTeamCode
+                    CutlinePreview(
+                        rows = cutlines.playoffBubble.take(4),
+                        sixthPts = cutlines.sixthPlacePoints
                     )
                 }
             }
@@ -208,7 +312,6 @@ fun WidgetsSettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        // Favorite team picker row
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -248,7 +351,6 @@ fun WidgetsSettingsScreen(
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
-                        // League selection (extensible for future leagues)
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = "Active League",
@@ -276,7 +378,7 @@ fun WidgetsSettingsScreen(
                                 }
                             }
                             Text(
-                                text = "Built on a modular LeagueDataSource layer for easy expansion to HockeyAllsvenskan, SDHL, NHL, and Liiga.",
+                                text = "Built on a modular LeagueDataSource layer ready for HockeyAllsvenskan, SDHL, NHL, and Liiga.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 6.dp)
@@ -285,7 +387,6 @@ fun WidgetsSettingsScreen(
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
-                        // Smart Gameday Refresh toggle
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -312,7 +413,6 @@ fun WidgetsSettingsScreen(
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
-                        // Sync diagnostics + Sync Now
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -468,8 +568,10 @@ private fun WidgetShowcaseCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -491,7 +593,6 @@ private fun WidgetShowcaseCard(
             )
             Spacer(Modifier.height(12.dp))
 
-            // Simulated home-screen widget preview surface
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -516,6 +617,246 @@ private fun WidgetShowcaseCard(
                 Text("Add to Home Screen")
             }
         }
+    }
+}
+
+@Composable
+private fun DashboardPreview(
+    favStanding: LiveStandingRow?,
+    favForm: TeamFormSummary,
+    games: List<HockeyGame>,
+    isLiveTable: Boolean
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf("Overview", "Games", if (isLiveTable) "Live Table" else "Table").forEachIndexed { i, label ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (i == 0) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (i == 0) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        if (favStanding != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TeamLogoImage(favStanding.row.logoUrl, favStanding.row.teamCode, Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(favStanding.row.teamName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        "#${favStanding.row.rank} • ${favStanding.row.points} pts",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    favForm.recentEntries.takeLast(3).forEach { PreviewFormDot(it.outcome) }
+                }
+            }
+        }
+        games.forEach { g ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(g.homeTeamCode, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = if (g.homeScore != null && g.awayScore != null) "${g.homeScore} – ${g.awayScore}"
+                    else WidgetFormatters.formatLocalKickoff(g.startTimeEpochMs),
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Text(g.awayTeamCode, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniScorePreview(game: HockeyGame?) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (game == null) {
+            Text(
+                text = "FBK  vs  FHC • Next Game Countdown",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TeamLogoImage(game.homeTeamLogoUrl, game.homeTeamCode, Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(game.homeTeamCode, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (game.homeScore != null && game.awayScore != null) "${game.homeScore} – ${game.awayScore}"
+                    else WidgetFormatters.formatCountdownOrTime(game.startTimeEpochMs),
+                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text(
+                    text = if (game.status.isLive) game.livePeriodLabel()
+                    else WidgetFormatters.formatLocalKickoff(game.startTimeEpochMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (game.status.isLive) LivePulseColor else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(game.awayTeamCode, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.width(6.dp))
+                TeamLogoImage(game.awayTeamLogoUrl, game.awayTeamCode, Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormSchedulePreview(
+    teamCode: String?,
+    teamName: String,
+    form: TeamFormSummary
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(teamName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                form.recentEntries.forEach { PreviewFormDot(it.outcome) }
+            }
+        }
+        form.upcomingGames.take(2).forEach { g ->
+            val isHome = teamCode != null && g.homeTeamCode.equals(teamCode, ignoreCase = true)
+            val opp = if (isHome) g.awayTeamCode else g.homeTeamCode
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("${if (isHome) "vs" else "@"} $opp", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    WidgetFormatters.formatDayAndTime(g.startTimeEpochMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CutlinePreview(
+    rows: List<LiveStandingRow>,
+    sixthPts: Int?
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (rows.isEmpty()) {
+            Text(
+                text = "Sync SHL data to preview live playoff & relegation cutlines.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            rows.forEach { item ->
+                val row = item.row
+                val gap = sixthPts?.let { row.points - it } ?: 0
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(zoneColor(row.zone))
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("${row.rank}", modifier = Modifier.width(18.dp), style = MaterialTheme.typography.labelSmall)
+                    Text(row.shortName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    if (gap != 0) {
+                        Text(
+                            text = if (gap > 0) "+$gap" else "$gap",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (gap > 0) ZonePlayoffColor else ZoneRelegationColor,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("${row.points}p", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+                if (row.rank == 6) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewFormDot(outcome: FormOutcome) {
+    val bg = when (outcome) {
+        FormOutcome.WIN -> ZonePlayoffColor
+        FormOutcome.OT_WIN -> Color(0xFF0D9488)
+        FormOutcome.OT_LOSS -> ZonePlayInColor
+        FormOutcome.LOSS -> ZoneRelegationColor
+    }
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = outcome.shortLabel,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
     }
 }
 
@@ -588,18 +929,28 @@ private fun GamesWidgetPreview(
 
 @Composable
 private fun StandingsWidgetPreview(
-    standings: List<StandingRow>,
+    rows: List<LiveStandingRow>,
+    isLive: Boolean,
     favoriteTeamCode: String?
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (standings.isEmpty()) {
+        if (isLive) {
+            Text(
+                text = "LIVE TABLE ACTIVE",
+                style = MaterialTheme.typography.labelSmall,
+                color = LivePulseColor,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (rows.isEmpty()) {
             Text(
                 text = "Sync SHL data to preview the live table.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            standings.forEach { row ->
+            rows.forEach { item ->
+                val row = item.row
                 val isFav = row.teamCode.equals(favoriteTeamCode, ignoreCase = true)
                 Row(
                     modifier = Modifier
@@ -649,31 +1000,37 @@ private fun StandingsWidgetPreview(
 
 @Composable
 private fun TeamSpotlightPreview(
-    standing: StandingRow?,
+    standing: LiveStandingRow?,
     label: String,
     game: HockeyGame?,
-    teamCode: String?
+    teamCode: String?,
+    form: TeamFormSummary
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TeamLogoImage(
-                logoUrl = standing?.logoUrl,
+                logoUrl = standing?.row?.logoUrl,
                 teamCode = teamCode ?: "SHL",
                 modifier = Modifier.size(28.dp)
             )
             Spacer(Modifier.width(8.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = standing?.teamName ?: teamCode ?: "Pick your club",
+                    text = standing?.row?.teamName ?: teamCode ?: "Pick your club",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
                 if (standing != null) {
                     Text(
-                        text = "#${standing.rank} • ${standing.points} pts • GD ${WidgetFormatters.formatGoalDiff(standing.goalDiff)}",
+                        text = "#${standing.row.rank} • ${standing.row.points} pts • GD ${WidgetFormatters.formatGoalDiff(standing.row.goalDiff)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
+                }
+            }
+            if (form.recentEntries.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    form.recentEntries.takeLast(5).forEach { PreviewFormDot(it.outcome) }
                 }
             }
         }

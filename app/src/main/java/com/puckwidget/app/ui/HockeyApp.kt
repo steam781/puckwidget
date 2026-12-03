@@ -49,6 +49,7 @@ fun HockeyApp(
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val games by viewModel.games.collectAsStateWithLifecycle()
     val standings by viewModel.standings.collectAsStateWithLifecycle()
+    val liveStandings by viewModel.liveStandings.collectAsStateWithLifecycle()
     val teams by viewModel.teams.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -114,7 +115,8 @@ fun HockeyApp(
 
             composable(TopDestination.STANDINGS.route) {
                 StandingsScreen(
-                    standings = standings,
+                    officialStandings = standings,
+                    liveStandings = liveStandings,
                     preferences = preferences,
                     isRefreshing = isRefreshing,
                     onRefresh = viewModel::syncNow,
@@ -132,7 +134,7 @@ fun HockeyApp(
             composable(TopDestination.WIDGETS.route) {
                 WidgetsSettingsScreen(
                     games = games,
-                    standings = standings,
+                    liveStandings = liveStandings,
                     teams = teams,
                     preferences = preferences,
                     availableLeagues = viewModel.availableLeagues,

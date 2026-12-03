@@ -3,11 +3,13 @@ package com.puckwidget.app.widget
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -32,7 +34,11 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.puckwidget.app.appContainer
-import com.puckwidget.app.domain.model.StandingRow
+import com.puckwidget.app.domain.LiveStandingRow
+import com.puckwidget.app.domain.LiveStandingsCalculator
+import com.puckwidget.app.domain.LiveStandingsResult
+import com.puckwidget.app.domain.TeamFormCalculator
+import com.puckwidget.app.domain.model.StandingZone
 import com.puckwidget.app.sync.SyncScheduler
 
 class StandingsWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -47,26 +53,35 @@ class StandingsWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class StandingsWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Exact
+    companion object {
+        private val COMPACT_SIZE = DpSize(120.dp, 120.dp)
+        private val STANDARD_SIZE = DpSize(240.dp, 190.dp)
+        private val WIDE_TALL_SIZE = DpSize(300.dp, 260.dp)
+    }
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(COMPACT_SIZE, STANDARD_SIZE, WIDE_TALL_SIZE)
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = context.appContainer
         val prefs = container.preferencesRepository.getPreferences()
-        val standings = container.repository.getStandingsSnapshot(prefs.selectedLeague)
+        val officialStandings = container.repository.getStandingsSnapshot(prefs.selectedLeague)
         val games = container.repository.getGamesSnapshot(prefs.selectedLeague)
-        val hasLive = games.any { it.status.isLive }
-        val logos = standings.associate { row ->
-            row.teamCode to container.teamLogoCache.loadWidgetBitmap(row.teamCode)
+        val liveResult = LiveStandingsCalculator.compute(officialStandings, games)
+        val logos = liveResult.rows.associate { item ->
+            item.row.teamCode to container.teamLogoCache.loadWidgetBitmap(item.row.teamCode)
         }
 
         provideContent {
             PuckGlanceTheme {
+                val sizeClass = WidgetSizeClass.from(LocalSize.current)
                 StandingsWidgetContent(
                     context = context,
+                    sizeClass = sizeClass,
                     leagueBadge = prefs.selectedLeague.displayName,
-                    standings = standings,
+                    liveResult = liveResult,
                     favoriteTeamCode = prefs.favoriteTeamCode,
-                    hasLive = hasLive,
                     updatedText = WidgetFormatters.formatUpdatedTime(prefs.lastSyncEpochMs),
                     logos = logos
                 )
@@ -78,29 +93,40 @@ class StandingsWidget : GlanceAppWidget() {
 @Composable
 private fun StandingsWidgetContent(
     context: Context,
+    sizeClass: WidgetSizeClass,
     leagueBadge: String,
-    standings: List<StandingRow>,
+    liveResult: LiveStandingsResult,
     favoriteTeamCode: String?,
-    hasLive: Boolean,
     updatedText: String,
     logos: Map<String, Bitmap?>
 ) {
+    val displayRows = if (sizeClass.isCompactWidth && !sizeClass.isMediumOrTaller) {
+        TeamFormCalculator.extractNeighborhood(
+            rows = liveResult.rows,
+            teamCode = favoriteTeamCode,
+            radius = 2
+        )
+    } else {
+        liveResult.rows
+    }
+
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(GlanceTheme.colors.widgetBackground)
             .cornerRadius(20.dp)
-            .padding(12.dp)
+            .padding(if (sizeClass.isCompactWidth) 8.dp else 12.dp)
     ) {
         WidgetHeader(
             leagueBadge = leagueBadge,
-            title = "Standings",
+            title = if (liveResult.isLiveActive) "Live Table" else "Standings",
             updatedText = updatedText,
-            hasLive = hasLive,
-            onTitleClick = openAppTabAction(context, "standings")
+            hasLive = liveResult.isLiveActive,
+            onTitleClick = openAppTabAction(context, "standings"),
+            compact = sizeClass.isCompactWidth
         )
 
-        if (standings.isEmpty()) {
+        if (displayRows.isEmpty()) {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
@@ -111,12 +137,12 @@ private fun StandingsWidgetContent(
                     text = "Tap refresh to load $leagueBadge table",
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurfaceVariant,
-                        fontSize = 12.sp
+                        fontSize = 11.sp
                     )
                 )
             }
         } else {
-            // Table header
+            // Column headers
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
@@ -125,7 +151,7 @@ private fun StandingsWidgetContent(
             ) {
                 Text(
                     text = "#",
-                    modifier = GlanceModifier.width(22.dp),
+                    modifier = GlanceModifier.width(if (sizeClass.isCompactWidth) 18.dp else 22.dp),
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurfaceVariant,
                         fontSize = 10.sp,
@@ -141,29 +167,55 @@ private fun StandingsWidgetContent(
                         fontWeight = FontWeight.Bold
                     )
                 )
-                Text(
-                    text = "GP",
-                    modifier = GlanceModifier.width(26.dp),
-                    style = TextStyle(
-                        color = GlanceTheme.colors.onSurfaceVariant,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.End
+                if (!sizeClass.isCompactWidth) {
+                    Text(
+                        text = "GP",
+                        modifier = GlanceModifier.width(24.dp),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End
+                        )
                     )
-                )
-                Text(
-                    text = "GD",
-                    modifier = GlanceModifier.width(32.dp),
-                    style = TextStyle(
-                        color = GlanceTheme.colors.onSurfaceVariant,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.End
+                }
+                if (sizeClass.isExpandedWidth) {
+                    Text(
+                        text = "W",
+                        modifier = GlanceModifier.width(22.dp),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End
+                        )
                     )
-                )
+                    Text(
+                        text = "GF:GA",
+                        modifier = GlanceModifier.width(40.dp),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End
+                        )
+                    )
+                }
+                if (!sizeClass.isCompactWidth) {
+                    Text(
+                        text = "GD",
+                        modifier = GlanceModifier.width(30.dp),
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End
+                        )
+                    )
+                }
                 Text(
                     text = "PTS",
-                    modifier = GlanceModifier.width(32.dp),
+                    modifier = GlanceModifier.width(30.dp),
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurfaceVariant,
                         fontSize = 10.sp,
@@ -175,17 +227,33 @@ private fun StandingsWidgetContent(
 
             Spacer(GlanceModifier.height(2.dp))
 
-            LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                items(standings, itemId = { it.teamCode.hashCode().toLong() }) { row ->
+            LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) {
+                items(displayRows, itemId = { it.row.teamCode.hashCode().toLong() }) { item ->
                     val isFav = favoriteTeamCode != null &&
-                        row.teamCode.equals(favoriteTeamCode, ignoreCase = true)
+                        item.row.teamCode.equals(favoriteTeamCode, ignoreCase = true)
                     StandingsWidgetRow(
                         context = context,
-                        row = row,
+                        sizeClass = sizeClass,
+                        item = item,
                         isFavorite = isFav,
-                        logo = logos[row.teamCode]
+                        logo = logos[item.row.teamCode]
                     )
                     Spacer(GlanceModifier.height(2.dp))
+                }
+            }
+
+            // Expanded footer legend
+            if (sizeClass.isExpandedWidth && sizeClass.isTall) {
+                Spacer(GlanceModifier.height(4.dp))
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ZoneDotLegend(StandingZone.PLAYOFF_DIRECT, "1–6 QF")
+                    Spacer(GlanceModifier.width(8.dp))
+                    ZoneDotLegend(StandingZone.PLAY_IN, "7–10 Play-In")
+                    Spacer(GlanceModifier.width(8.dp))
+                    ZoneDotLegend(StandingZone.RELEGATION, "13–14 Play-Out")
                 }
             }
         }
@@ -193,12 +261,36 @@ private fun StandingsWidgetContent(
 }
 
 @Composable
+private fun ZoneDotLegend(zone: StandingZone, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = GlanceModifier
+                .width(6.dp)
+                .height(6.dp)
+                .cornerRadius(3.dp)
+                .background(zoneColorProvider(zone))
+        ) {}
+        Spacer(GlanceModifier.width(3.dp))
+        Text(
+            text = label,
+            style = TextStyle(
+                color = GlanceTheme.colors.onSurfaceVariant,
+                fontSize = 9.sp
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun StandingsWidgetRow(
     context: Context,
-    row: StandingRow,
+    sizeClass: WidgetSizeClass,
+    item: LiveStandingRow,
     isFavorite: Boolean,
     logo: Bitmap?
 ) {
+    val row = item.row
     val bg = if (isFavorite) {
         GlanceTheme.colors.primaryContainer
     } else {
@@ -224,7 +316,6 @@ private fun StandingsWidgetRow(
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Zone indicator bar
         Box(
             modifier = GlanceModifier
                 .width(3.dp)
@@ -236,7 +327,7 @@ private fun StandingsWidgetRow(
 
         Text(
             text = row.rank.toString(),
-            modifier = GlanceModifier.width(18.dp),
+            modifier = GlanceModifier.width(if (sizeClass.isCompactWidth) 15.dp else 18.dp),
             style = TextStyle(
                 color = mutedColor,
                 fontSize = 11.sp,
@@ -249,46 +340,81 @@ private fun StandingsWidgetRow(
             modifier = GlanceModifier.defaultWeight(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            WidgetTeamCrest(teamCode = row.teamCode, bitmap = logo, size = 16.dp)
-            Spacer(GlanceModifier.width(5.dp))
+            WidgetTeamCrest(teamCode = row.teamCode, bitmap = logo, size = 15.dp)
+            Spacer(GlanceModifier.width(4.dp))
             Text(
-                text = row.shortName,
+                text = if (sizeClass.isCompactWidth) row.teamCode else row.shortName,
                 style = TextStyle(
                     color = textColor,
                     fontSize = 11.sp,
-                    fontWeight = if (isFavorite) FontWeight.Bold else FontWeight.Medium
+                    fontWeight = if (isFavorite || item.isPlayingLive) FontWeight.Bold else FontWeight.Medium
+                ),
+                maxLines = 1
+            )
+            if (item.rankDelta != 0) {
+                Spacer(GlanceModifier.width(3.dp))
+                RankDeltaBadge(item.rankDelta)
+            }
+            if (item.isPlayingLive && item.pointsDelta > 0 && !sizeClass.isCompactWidth) {
+                Spacer(GlanceModifier.width(3.dp))
+                LivePointsDeltaPill(item.pointsDelta)
+            }
+        }
+
+        if (!sizeClass.isCompactWidth) {
+            Text(
+                text = row.gamesPlayed.toString(),
+                modifier = GlanceModifier.width(24.dp),
+                style = TextStyle(
+                    color = mutedColor,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.End
+                ),
+                maxLines = 1
+            )
+        }
+
+        if (sizeClass.isExpandedWidth) {
+            Text(
+                text = (row.wins + row.otWins).toString(),
+                modifier = GlanceModifier.width(22.dp),
+                style = TextStyle(
+                    color = mutedColor,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.End
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = "${row.goalsFor}:${row.goalsAgainst}",
+                modifier = GlanceModifier.width(40.dp),
+                style = TextStyle(
+                    color = mutedColor,
+                    fontSize = 10.sp,
+                    textAlign = TextAlign.End
+                ),
+                maxLines = 1
+            )
+        }
+
+        if (!sizeClass.isCompactWidth) {
+            Text(
+                text = WidgetFormatters.formatGoalDiff(row.goalDiff),
+                modifier = GlanceModifier.width(30.dp),
+                style = TextStyle(
+                    color = mutedColor,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.End
                 ),
                 maxLines = 1
             )
         }
 
         Text(
-            text = row.gamesPlayed.toString(),
-            modifier = GlanceModifier.width(26.dp),
-            style = TextStyle(
-                color = mutedColor,
-                fontSize = 11.sp,
-                textAlign = TextAlign.End
-            ),
-            maxLines = 1
-        )
-
-        Text(
-            text = WidgetFormatters.formatGoalDiff(row.goalDiff),
-            modifier = GlanceModifier.width(32.dp),
-            style = TextStyle(
-                color = mutedColor,
-                fontSize = 11.sp,
-                textAlign = TextAlign.End
-            ),
-            maxLines = 1
-        )
-
-        Text(
             text = row.points.toString(),
-            modifier = GlanceModifier.width(32.dp),
+            modifier = GlanceModifier.width(30.dp),
             style = TextStyle(
-                color = textColor,
+                color = if (item.isPlayingLive) LiveBadgeColorProvider else textColor,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.End

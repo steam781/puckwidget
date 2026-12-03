@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,10 +44,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.puckwidget.app.data.prefs.UserPreferences
+import com.puckwidget.app.domain.LiveStandingRow
+import com.puckwidget.app.domain.LiveStandingsResult
 import com.puckwidget.app.domain.model.StandingRow
 import com.puckwidget.app.domain.model.StandingZone
 import com.puckwidget.app.ui.components.TeamLogoImage
+import com.puckwidget.app.ui.theme.LivePulseColor
 import com.puckwidget.app.ui.theme.ZonePlayInColor
 import com.puckwidget.app.ui.theme.ZonePlayoffColor
 import com.puckwidget.app.ui.theme.ZoneRelegationColor
@@ -50,22 +59,70 @@ import com.puckwidget.app.ui.theme.ZoneRelegationColor
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StandingsScreen(
-    standings: List<StandingRow>,
+    officialStandings: List<StandingRow>,
+    liveStandings: LiveStandingsResult,
     preferences: UserPreferences,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onToggleFavoriteTeam: (String) -> Unit
 ) {
+    var showLiveMode by remember(liveStandings.isLiveActive) {
+        mutableStateOf(liveStandings.isLiveActive)
+    }
+
+    val displayedRows: List<LiveStandingRow> = remember(officialStandings, liveStandings, showLiveMode) {
+        if (showLiveMode && liveStandings.isLiveActive) {
+            liveStandings.rows
+        } else {
+            officialStandings.sortedBy { it.rank }.map { row ->
+                LiveStandingRow(
+                    row = row,
+                    officialRank = row.rank,
+                    rankDelta = 0,
+                    pointsDelta = 0,
+                    isPlayingLive = false,
+                    liveGameSnippet = null
+                )
+            }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = {
                 Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (showLiveMode && liveStandings.isLiveActive) {
+                                "${preferences.selectedLeague.displayName} Live Table"
+                            } else {
+                                "${preferences.selectedLeague.displayName} Standings"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (liveStandings.isLiveActive) {
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(LivePulseColor)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "LIVE • ${liveStandings.liveGamesCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = "${preferences.selectedLeague.displayName} Standings",
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Tap any team to highlight it on your widgets",
+                        text = if (showLiveMode && liveStandings.isLiveActive) {
+                            "Projected SHL table updated with ongoing live scores"
+                        } else {
+                            "Tap any team to highlight it on your widgets"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -78,12 +135,32 @@ fun StandingsScreen(
             }
         )
 
+        if (liveStandings.isLiveActive) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = showLiveMode,
+                    onClick = { showLiveMode = true },
+                    label = { Text("Live Table") }
+                )
+                FilterChip(
+                    selected = !showLiveMode,
+                    onClick = { showLiveMode = false },
+                    label = { Text("Official Table") }
+                )
+            }
+        }
+
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize()
         ) {
-            if (standings.isEmpty()) {
+            if (displayedRows.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -103,12 +180,12 @@ fun StandingsScreen(
                     item {
                         StandingsTableHeader()
                     }
-                    items(standings, key = { it.teamCode }) { row ->
-                        val isFav = preferences.favoriteTeamCode.equals(row.teamCode, ignoreCase = true)
+                    items(displayedRows, key = { it.row.teamCode }) { item ->
+                        val isFav = preferences.favoriteTeamCode.equals(item.row.teamCode, ignoreCase = true)
                         StandingsRowCard(
-                            row = row,
+                            item = item,
                             isFavorite = isFav,
-                            onClick = { onToggleFavoriteTeam(row.teamCode) }
+                            onClick = { onToggleFavoriteTeam(item.row.teamCode) }
                         )
                     }
                     item {
@@ -168,10 +245,11 @@ private fun HeaderStatCell(label: String, width: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun StandingsRowCard(
-    row: StandingRow,
+    item: LiveStandingRow,
     isFavorite: Boolean,
     onClick: () -> Unit
 ) {
+    val row = item.row
     val container = if (isFavorite) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
     } else {
@@ -194,18 +272,31 @@ private fun StandingsRowCard(
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(24.dp)
+                    .height(26.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(zoneColor(row.zone))
             )
             Spacer(Modifier.width(6.dp))
 
-            Text(
-                text = row.rank.toString(),
-                modifier = Modifier.width(20.dp),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Column(
+                modifier = Modifier.width(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = row.rank.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (item.rankDelta != 0) {
+                    val arrow = if (item.rankDelta > 0) "▲${item.rankDelta}" else "▼${-item.rankDelta}"
+                    Text(
+                        text = arrow,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (item.rankDelta > 0) ZonePlayoffColor else ZoneRelegationColor
+                    )
+                }
+            }
 
             Row(
                 modifier = Modifier.weight(1f),
@@ -217,13 +308,41 @@ private fun StandingsRowCard(
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = row.shortName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isFavorite) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = row.shortName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isFavorite || item.isPlayingLive) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (item.isPlayingLive && item.pointsDelta > 0) {
+                            Spacer(Modifier.width(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(LivePulseColor)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "+${item.pointsDelta}",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                    if (item.isPlayingLive && !item.liveGameSnippet.isNullOrBlank()) {
+                        Text(
+                            text = "LIVE ${item.liveGameSnippet}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LivePulseColor,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             StatCell(row.gamesPlayed.toString(), 28.dp)
@@ -238,7 +357,7 @@ private fun StandingsRowCard(
                 textAlign = TextAlign.End,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary
+                color = if (item.isPlayingLive) LivePulseColor else MaterialTheme.colorScheme.primary
             )
 
             Spacer(Modifier.width(4.dp))

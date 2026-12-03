@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.puckwidget.app.appContainer
 import com.puckwidget.app.data.SyncResult
 import com.puckwidget.app.data.prefs.UserPreferences
+import com.puckwidget.app.domain.LiveStandingsCalculator
+import com.puckwidget.app.domain.LiveStandingsResult
 import com.puckwidget.app.domain.model.GameDetail
 import com.puckwidget.app.domain.model.HockeyGame
 import com.puckwidget.app.domain.model.HockeyTeam
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -52,6 +55,14 @@ class HockeyViewModel(application: Application) : AndroidViewModel(application) 
     val standings: StateFlow<List<StandingRow>> = preferences
         .flatMapLatest { repository.observeStandings(it.selectedLeague) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val liveStandings: StateFlow<LiveStandingsResult> = combine(standings, games) { table, matchList ->
+        LiveStandingsCalculator.compute(table, matchList)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        LiveStandingsResult(emptyList(), isLiveActive = false, liveGamesCount = 0)
+    )
 
     val teams: StateFlow<List<HockeyTeam>> = preferences
         .flatMapLatest { repository.observeTeams(it.selectedLeague) }

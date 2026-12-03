@@ -2,9 +2,17 @@
 <resources>
     <string name="app_name">PuckWidget</string>
     <string name="widget_games_name">Hockey Games &amp; Scores</string>
-    <string name="widget_games_description">Live scores, today\'s slate, and upcoming SHL games on your home screen.</string>
-    <string name="widget_standings_name">Hockey Standings Table</string>
-    <string name="widget_standings_description">Scrollable SHL league table with playoff and relegation zones.</string>
+    <string name="widget_games_description">Resizable 2×2 to 5×5 live scores, today\'s slate, and upcoming SHL games.</string>
+    <string name="widget_standings_name">Hockey Live Standings</string>
+    <string name="widget_standings_description">Scrollable SHL Live Table with rank changes, playoff and relegation zones.</string>
     <string name="widget_spotlight_name">Favorite Team Spotlight</string>
-    <string name="widget_spotlight_description">Track your team\'s next or live game alongside current rank and points.</string>
+    <string name="widget_spotlight_description">Scales 2×1 to 4×4: compact badge up to form, upcoming fixtures, and live table slice.</string>
+    <string name="widget_dashboard_name">All-in-One Hockey Hub</string>
+    <string name="widget_dashboard_description">All-in-one dashboard with interactive Overview, Games, and Live Table tabs.</string>
+    <string name="widget_mini_score_name">Mini Score &amp; Countdown</string>
+    <string name="widget_mini_score_description">Compact 1-row home screen pill with live score, clock, or next puck-drop countdown.</string>
+    <string name="widget_form_name">Team Form &amp; Schedule</string>
+    <string name="widget_form_description">Last 5 form dots, streak badge, recent results, and upcoming schedule for your club.</string>
+    <string name="widget_cutline_name">Playoff &amp; Relegation Cutlines</string>
+    <string name="widget_cutline_description">Live race around the SHL Top-6, Play-In (7–10), and Relegation (13–14) cutlines.</string>
 </resources>
