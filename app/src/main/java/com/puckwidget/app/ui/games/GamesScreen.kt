@@ -184,11 +184,63 @@ fun GamesScreen(
                     )
                 }
             } else {
+                val quickCenterGame = remember(games, preferences.favoriteTeamCode) {
+                    val fav = preferences.favoriteTeamCode
+                    val liveFav = if (!fav.isNullOrBlank()) games.firstOrNull { it.status.isLive && it.involvesTeam(fav) } else null
+                    val anyLive = games.firstOrNull { it.status.isLive }
+                    val lastFav = if (!fav.isNullOrBlank()) games.lastOrNull { it.status.isFinished && it.involvesTeam(fav) } else null
+                    val lastAny = games.lastOrNull { it.status.isFinished }
+                    liveFav ?: anyLive ?: lastFav ?: lastAny
+                }
+
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (quickCenterGame != null) {
+                        item(key = "match_center_quick_jump") {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onGameClick(quickCenterGame.id) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (quickCenterGame.status.isLive) "LIVE MATCH CENTER • RINK MAP" else "LATEST AFTER-GAME & RINK MAP",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (quickCenterGame.status.isLive) LivePulseColor else MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "${quickCenterGame.homeTeamName} ${quickCenterGame.homeScore ?: 0}–${quickCenterGame.awayScore ?: 0} ${quickCenterGame.awayTeamName}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Tap for shot map on ice, play-by-play & post-game insights →",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     groupedByDate.forEach { (date, dayGames) ->
                         item(key = "header_$date") {
                             DateSectionHeader(date = date, zoneId = zoneId)

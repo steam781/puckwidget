@@ -75,7 +75,6 @@ import com.puckwidget.app.widget.DashboardWidgetReceiver
 import com.puckwidget.app.widget.GamesWidgetReceiver
 import com.puckwidget.app.widget.MiniScoreWidgetReceiver
 import com.puckwidget.app.widget.StandingsWidgetReceiver
-import com.puckwidget.app.widget.TeamFormScheduleWidgetReceiver
 import com.puckwidget.app.widget.TeamSpotlightWidgetReceiver
 import com.puckwidget.app.widget.WidgetFormatters
 import java.time.Instant
@@ -143,7 +142,7 @@ fun WidgetsSettingsScreen(
         ) {
             item {
                 Text(
-                    text = "Home Screen Widgets (7 Adaptive Sizes)",
+                    text = "Home Screen Widgets (6 Distinct Adaptive Widgets)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -155,7 +154,7 @@ fun WidgetsSettingsScreen(
                 )
             }
 
-            // 1. NEW: All-in-One Hockey Hub Widget
+            // 1. All-in-One Hockey Hub Widget
             item {
                 WidgetShowcaseCard(
                     title = "All-in-One Hockey Hub",
@@ -176,7 +175,7 @@ fun WidgetsSettingsScreen(
                 }
             }
 
-            // 2. NEW: Mini Score & Countdown Pill
+            // 2. Mini Score & Countdown Pill
             item {
                 WidgetShowcaseCard(
                     title = "Mini Score & Countdown Pill",
@@ -192,12 +191,12 @@ fun WidgetsSettingsScreen(
                 }
             }
 
-            // 3. UPGRADED: Favorite Team Spotlight
+            // 3. Favorite Team Spotlight (Unified Form + Upcoming + Live Table)
             item {
                 WidgetShowcaseCard(
                     title = "Favorite Team Spotlight",
-                    sizeBadge = "2×1 → 4×4 • Progressive",
-                    description = "Scales from a compact 2×1 pill up to 4×4 with Last 5 form dots, upcoming fixtures, and a 3-team Live Table slice around your club.",
+                    sizeBadge = "2×1 → 4×4 • Scrollable Hub",
+                    description = "Scales from a compact 2×1 strip up to a scrollable 4×4 club hub with Last 5 form, streak, upcoming games, recent scores, and Live Table position.",
                     onAddClick = {
                         if (!requestPinWidget(context, TeamSpotlightWidgetReceiver::class.java)) {
                             showManualPinHelp = "Favorite Team Spotlight"
@@ -214,7 +213,7 @@ fun WidgetsSettingsScreen(
                 }
             }
 
-            // 4. UPGRADED: Live Standings Table
+            // 4. Live Standings Table
             item {
                 WidgetShowcaseCard(
                     title = "Live Standings Table",
@@ -234,7 +233,7 @@ fun WidgetsSettingsScreen(
                 }
             }
 
-            // 5. UPGRADED: Games & Live Scores
+            // 5. Games & Live Scores
             item {
                 WidgetShowcaseCard(
                     title = "Games & Live Scores",
@@ -254,27 +253,7 @@ fun WidgetsSettingsScreen(
                 }
             }
 
-            // 6. NEW: Team Form & Schedule
-            item {
-                WidgetShowcaseCard(
-                    title = "Team Form & Schedule",
-                    sizeBadge = "3×2 → 5×4 • Multi-Club",
-                    description = "Tracks Last 5 form dots, current win/loss streak, recent scores, and upcoming fixtures for any chosen SHL club.",
-                    onAddClick = {
-                        if (!requestPinWidget(context, TeamFormScheduleWidgetReceiver::class.java)) {
-                            showManualPinHelp = "Team Form & Schedule"
-                        }
-                    }
-                ) {
-                    FormSchedulePreview(
-                        teamCode = spotlightTeamCode,
-                        teamName = spotlightStanding?.row?.teamName ?: "SHL",
-                        form = spotlightForm
-                    )
-                }
-            }
-
-            // 7. NEW: Playoff & Relegation Cutlines
+            // 6. Playoff & Relegation Cutlines
             item {
                 WidgetShowcaseCard(
                     title = "Playoff & Relegation Cutlines",
@@ -739,45 +718,6 @@ private fun MiniScorePreview(game: HockeyGame?) {
                 Text(game.awayTeamCode, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.width(6.dp))
                 TeamLogoImage(game.awayTeamLogoUrl, game.awayTeamCode, Modifier.size(20.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun FormSchedulePreview(
-    teamCode: String?,
-    teamName: String,
-    form: TeamFormSummary
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(teamName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                form.recentEntries.forEach { PreviewFormDot(it.outcome) }
-            }
-        }
-        form.upcomingGames.take(2).forEach { g ->
-            val isHome = teamCode != null && g.homeTeamCode.equals(teamCode, ignoreCase = true)
-            val opp = if (isHome) g.awayTeamCode else g.homeTeamCode
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("${if (isHome) "vs" else "@"} $opp", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    WidgetFormatters.formatDayAndTime(g.startTimeEpochMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }

@@ -143,11 +143,85 @@ data class TopScorer(
     val points: Int
 )
 
+enum class PlayEventType {
+    GOAL,
+    SHOT,
+    PENALTY,
+    GOALKEEPER,
+    PERIOD
+}
+
+data class PlayByPlayEvent(
+    val id: String,
+    val type: PlayEventType,
+    val period: Int,
+    val clock: String,
+    val teamCode: String,
+    val isHomeTeam: Boolean,
+    val playerName: String?,
+    val jerseyNumber: String?,
+    val assists: List<String> = emptyList(),
+    val detailLabel: String? = null,
+    val locationX: Float? = null,
+    val locationY: Float? = null,
+    val homeGoals: Int? = null,
+    val awayGoals: Int? = null,
+    val isEmptyNet: Boolean = false,
+    val isPenaltyShot: Boolean = false
+) {
+    val hasCoordinates: Boolean
+        get() = locationX != null && locationY != null
+
+    fun periodLabel(): String = when (period) {
+        1 -> "P1"
+        2 -> "P2"
+        3 -> "P3"
+        4 -> "OT"
+        5 -> "SO"
+        else -> "P$period"
+    }
+}
+
+data class GoalieGameStat(
+    val playerName: String,
+    val teamCode: String,
+    val isHomeTeam: Boolean,
+    val saves: Int,
+    val shotsAgainst: Int,
+    val goalsAgainst: Int,
+    val savePercentage: Float
+)
+
+enum class InsightCategory {
+    STREAK,
+    FORM,
+    HOME_AWAY,
+    HEAD_TO_HEAD,
+    STANDINGS,
+    KEY_STAT
+}
+
+data class GameInsightFact(
+    val category: InsightCategory,
+    val title: String,
+    val detail: String
+)
+
+data class AfterGameSummary(
+    val headline: String,
+    val recapParagraph: String,
+    val facts: List<GameInsightFact>
+)
+
 data class GameDetail(
     val game: HockeyGame,
     val periods: List<PeriodScore>,
     val headToHeadStats: List<GameStatComparison>,
-    val topScorers: List<TopScorer>
+    val topScorers: List<TopScorer>,
+    val attendance: Int? = null,
+    val playByPlay: List<PlayByPlayEvent> = emptyList(),
+    val goalieStats: List<GoalieGameStat> = emptyList(),
+    val afterGameSummary: AfterGameSummary? = null
 )
 
 data class SeasonSnapshot(

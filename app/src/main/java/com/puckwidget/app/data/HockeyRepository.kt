@@ -137,12 +137,19 @@ class HockeyRepository(
     suspend fun loadGameDetail(gameId: String): GameDetail? {
         val game = localStore.getGameById(gameId) ?: return null
         val source = dataSourceRegistry.get(game.leagueId)
-        val detail = source.fetchGameDetail(gameId, game)
-        return detail ?: GameDetail(
+        val rawDetail = source.fetchGameDetail(gameId, game) ?: GameDetail(
             game = game,
             periods = emptyList(),
             headToHeadStats = emptyList(),
             topScorers = emptyList()
         )
+        val allGames = localStore.getGames(game.leagueId)
+        val standings = localStore.getStandings(game.leagueId)
+        val summary = com.puckwidget.app.domain.GameInsightsGenerator.generate(
+            detail = rawDetail,
+            allGames = allGames,
+            standings = standings
+        )
+        return rawDetail.copy(afterGameSummary = summary)
     }
 }

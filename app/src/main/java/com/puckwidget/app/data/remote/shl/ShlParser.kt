@@ -3,11 +3,14 @@ package com.puckwidget.app.data.remote.shl
 import com.puckwidget.app.domain.model.GameDetail
 import com.puckwidget.app.domain.model.GameStatComparison
 import com.puckwidget.app.domain.model.GameStatus
+import com.puckwidget.app.domain.model.GoalieGameStat
 import com.puckwidget.app.domain.model.HockeyGame
 import com.puckwidget.app.domain.model.HockeyTeam
 import com.puckwidget.app.domain.model.LeagueId
 import com.puckwidget.app.domain.model.LiveGameUpdate
 import com.puckwidget.app.domain.model.PeriodScore
+import com.puckwidget.app.domain.model.PlayByPlayEvent
+import com.puckwidget.app.domain.model.PlayEventType
 import com.puckwidget.app.domain.model.StandingRow
 import com.puckwidget.app.domain.model.StandingZone
 import com.puckwidget.app.domain.model.TopScorer
@@ -237,6 +240,234 @@ object ShlParser {
             headToHeadStats = stats,
             topScorers = scorers
         )
+    }
+
+    data class ParsedPlayByPlay(
+        val events: List<PlayByPlayEvent>,
+        val attendance: Int?
+    )
+
+    fun parsePlayByPlay(rawJson: String, homeTeamCode: String): ParsedPlayByPlay {
+        if (rawJson.isBlank()) return ParsedPlayByPlay(emptyList(), null)
+        val rawEvents = json.decodeFromString<List<ShlPbpEventDto>>(rawJson)
+        val attendance = rawEvents.firstNotNullOfOrNull { it.attendance?.takeIf { n -> n > 0 } }
+
+        val mapped = rawEvents.mapIndexedNotNull { idx, dto ->
+            val eventType = when (dto.type.lowercase().trim()) {
+                "goal" -> PlayEventType.GOAL
+                "shot" -> PlayEventType.SHOT
+                "penalty" -> PlayEventType.PENALTY
+                "goalkeeper" -> PlayEventType.GOALKEEPER
+                "period" -> PlayEventType.PERIOD
+                else -> return@mapIndexedNotNull null
+            }
+
+            val teamCode = (dto.eventTeam?.teamCode?.takeIf { it.isNotBlank() }
+                ?: dto.eventTeam?.teamId?.takeIf { it.isNotBlank() }
+                ?: "").trim()
+            val isHome = when (dto.eventTeam?.place?.lowercase()?.trim()) {
+                "home" -> true
+                "away" -> false
+                else -> teamCode.equals(homeTeamCode, ignoreCase = true)
+            }
+
+            val playerFullName = dto.player?.let { p ->
+                listOf(p.firstName.trim(), p.familyName.trim())
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                    .takeIf { it.isNotBlank() }
+            }
+
+            val assists = listOfNotNull(dto.assists?.first, dto.assists?.second)
+                .mapNotNull { a ->
+                    listOf(a.firstName.trim(), a.familyName.trim())
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                        .takeIf { it.isNotBlank() }
+                }
+
+            val detailLabel = when (eventType) {
+                PlayEventType.GOAL -> buildString {
+                    val status = dto.goalStatus?.trim().orEmpty()
+                    if (status.isNotBlank()) append(status)
+                    if (dto.isEmptyNetGoal) {
+                        if (isNotEmpty()) append(" • ")
+                        append("EN")
+                    }
+                    if (dto.isPenaltyShot) {
+                        if (isNotEmpty()) append(" • ")
+                        append("PS")
+                    }
+                }.takeIf { it.isNotBlank() }
+                PlayEventType.PENALTY -> listOfNotNull(
+                    dto.offence?.trim()?.takeIf { it.isNotBlank() },
+                    dto.variant?.description?.trim()?.takeIf { it.isNotBlank() }
+                ).joinToString(" • ").takeIf { it.isNotBlank() }
+                PlayEventType.PERIOD -> when {
+                    dto.finished == true -> "End of Period ${dto.period}"
+                    dto.started == true -> "Start of Period ${dto.period}"
+                    else -> "Period ${dto.period}"
+                }
+                else -> null
+            }
+
+            PlayByPlayEvent(
+                id = dto.eventUuid.ifBlank { "ev_${dto.eventId ?: idx}" },
+                type = eventType,
+                period = dto.period,
+                clock = dto.time.trim(),
+                teamCode = teamCode,
+                isHomeTeam = isHome,
+                playerName = playerFullName,
+                jerseyNumber = dto.player?.jerseyToday?.takeIf { it.isNotBlank() },
+                assists = assists,
+                detailLabel = detailLabel,
+                locationX = dto.locationX,
+                locationY = dto.locationY,
+                homeGoals = dto.homeGoals,
+                awayGoals = dto.awayGoals,
+                isEmptyNet = dto.isEmptyNetGoal,
+                isPenaltyShot = dto.isPenaltyShot
+            )
+        }
+
+        return ParsedPlayByPlay(
+            events = mapped,
+            attendance = attendance
+        )
+    }
+
+    fun parseExtendedTeamStats(rawJson: String): List<GameStatComparison> {
+        if (rawJson.isBlank()) return emptyList()
+        val dto = json.decodeFromString<ShlTeamStatsResponse>(rawJson)
+        val homeMap = dto.home?.statistics
+            ?.firstOrNull { it.period == 0 }
+            ?.parsedTotalStatistics
+            ?.associate { it.key to it.value }
+            ?: return emptyList()
+        val awayMap = dto.away?.statistics
+            ?.firstOrNull { it.period == 0 }
+            ?.parsedTotalStatistics
+            ?.associate { it.key to it.value }
+            ?: return emptyList()
+
+        val result = mutableListOf<GameStatComparison>()
+
+        fun addCountStat(key: String, label: String, suffix: String = "") {
+            val hRaw = homeMap[key]?.toFloatOrNull() ?: return
+            val aRaw = awayMap[key]?.toFloatOrNull() ?: return
+            result += GameStatComparison(
+                key = key,
+                label = label,
+                homeValue = "${hRaw.toInt()}$suffix",
+                awayValue = "${aRaw.toInt()}$suffix",
+                homeNumeric = hRaw,
+                awayNumeric = aRaw
+            )
+        }
+
+        addCountStat("SOG", "Shots on Goal")
+
+        val hSog = homeMap["SOG"]?.toFloatOrNull() ?: 0f
+        val aSog = awayMap["SOG"]?.toFloatOrNull() ?: 0f
+        val hG = homeMap["G"]?.toFloatOrNull() ?: 0f
+        val aG = awayMap["G"]?.toFloatOrNull() ?: 0f
+        if (hSog > 0f || aSog > 0f) {
+            val hEff = if (hSog > 0f) (hG / hSog) * 100f else 0f
+            val aEff = if (aSog > 0f) (aG / aSog) * 100f else 0f
+            result += GameStatComparison(
+                key = "SEFF",
+                label = "Shooting %",
+                homeValue = "%.1f%%".format(hEff),
+                awayValue = "%.1f%%".format(aEff),
+                homeNumeric = hEff,
+                awayNumeric = aEff
+            )
+        }
+
+        val hFow = homeMap["FOW"]?.toFloatOrNull()
+        val aFow = awayMap["FOW"]?.toFloatOrNull()
+        if (hFow != null && aFow != null && (hFow + aFow) > 0f) {
+            val totalFo = hFow + aFow
+            val hPct = (hFow / totalFo) * 100f
+            val aPct = (aFow / totalFo) * 100f
+            result += GameStatComparison(
+                key = "FOW",
+                label = "Faceoffs Won",
+                homeValue = "${hFow.toInt()} (%.0f%%)".format(hPct),
+                awayValue = "${aFow.toInt()} (%.0f%%)".format(aPct),
+                homeNumeric = hFow,
+                awayNumeric = aFow
+            )
+        }
+
+        val hPpg = homeMap["PPG"]?.toFloatOrNull()
+        val hNumPp = homeMap["NumPP"]?.toFloatOrNull()
+        val aPpg = awayMap["PPG"]?.toFloatOrNull()
+        val aNumPp = awayMap["NumPP"]?.toFloatOrNull()
+        if (hPpg != null && hNumPp != null && aPpg != null && aNumPp != null) {
+            result += GameStatComparison(
+                key = "PP",
+                label = "Power Play",
+                homeValue = "${hPpg.toInt()}/${hNumPp.toInt()}",
+                awayValue = "${aPpg.toInt()}/${aNumPp.toInt()}",
+                homeNumeric = homeMap["PP_perc"]?.toFloatOrNull() ?: hPpg,
+                awayNumeric = awayMap["PP_perc"]?.toFloatOrNull() ?: aPpg
+            )
+        }
+
+        addCountStat("Hits", "Hits")
+        addCountStat("BkS", "Blocked Shots")
+        addCountStat("Saves", "Saves")
+        addCountStat("PIM", "Penalty Minutes", " min")
+
+        return result
+    }
+
+    fun parseGoalieStats(rawJson: String, homeCode: String, awayCode: String): List<GoalieGameStat> {
+        if (rawJson.isBlank()) return emptyList()
+        val dto = json.decodeFromString<ShlBoxscoreResponse>(rawJson)
+        val result = mutableListOf<GoalieGameStat>()
+
+        fun collectSide(
+            rows: List<ShlGoalieStatRowDto>,
+            meta: Map<String, ShlBoxscorePlayerMetaDto>,
+            fallbackTeamCode: String,
+            isHome: Boolean
+        ) {
+            rows.filter { (it.info?.period ?: 0) == 0 && (it.soga > 0 || it.svs > 0 || it.ga > 0) }
+                .forEach { row ->
+                    val pid = row.info?.playerId.orEmpty()
+                    val m = meta[pid]
+                    val name = m?.fullName?.takeIf { it.isNotBlank() }
+                        ?: listOf(m?.firstName.orEmpty(), m?.lastName.orEmpty())
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ")
+                            .ifBlank { "Goaltender" }
+                    val rawPct = row.svsPct.toFloatOrNull() ?: 0f
+                    val normalizedPct = when {
+                        rawPct > 1f -> rawPct / 100f
+                        rawPct > 0f -> rawPct
+                        row.soga > 0 -> row.svs.toFloat() / row.soga.toFloat()
+                        else -> 0f
+                    }
+                    result += GoalieGameStat(
+                        playerName = name,
+                        teamCode = row.info?.teamId?.takeIf { it.isNotBlank() } ?: fallbackTeamCode,
+                        isHomeTeam = isHome,
+                        saves = row.svs,
+                        shotsAgainst = row.soga,
+                        goalsAgainst = row.ga,
+                        savePercentage = normalizedPct
+                    )
+                }
+        }
+
+        dto.gkStats?.let { gk ->
+            collectSide(gk.homeTeamValue, dto.goalkeepers?.homeTeamValue.orEmpty(), homeCode, isHome = true)
+            collectSide(gk.awayTeamValue, dto.goalkeepers?.awayTeamValue.orEmpty(), awayCode, isHome = false)
+        }
+        return result
     }
 
     fun classifyShlZone(rank: Int): StandingZone = when (rank) {

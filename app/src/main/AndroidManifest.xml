@@ -114,20 +114,7 @@
                 android:resource="@xml/mini_score_widget_info" />
         </receiver>
 
-        <!-- 6. Team Form & Schedule Widget -->
-        <receiver
-            android:name=".widget.TeamFormScheduleWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_form_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/team_form_widget_info" />
-        </receiver>
-
-        <!-- 7. Playoff & Relegation Cutline Widget -->
+        <!-- 6. Playoff & Relegation Cutline Widget -->
         <receiver
             android:name=".widget.CutlineWidgetReceiver"
             android:exported="true"

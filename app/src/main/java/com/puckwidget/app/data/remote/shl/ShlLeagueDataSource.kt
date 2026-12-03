@@ -7,6 +7,8 @@ import com.puckwidget.app.domain.model.LeagueId
 import com.puckwidget.app.domain.model.LiveGameUpdate
 import com.puckwidget.app.domain.model.SeasonSnapshot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -67,9 +69,52 @@ class ShlLeagueDataSource(
 
     override suspend fun fetchGameDetail(gameId: String, baseGame: HockeyGame): GameDetail? =
         withContext(Dispatchers.IO) {
-            val body = runCatching { get("$baseUrl/api/gameday/game-info/$gameId") }.getOrNull()
-                ?: return@withContext null
-            runCatching { ShlParser.parseGameDetail(body, baseGame) }.getOrNull()
+            coroutineScope {
+                val infoDeferred = async {
+                    runCatching { get("$baseUrl/api/gameday/game-info/$gameId") }.getOrNull()
+                }
+                val pbpDeferred = async {
+                    runCatching { get("$baseUrl/api/gameday/play-by-play/$gameId") }.getOrNull()
+                }
+                val teamStatsDeferred = async {
+                    runCatching { get("$baseUrl/api/gameday/team-stats/$gameId") }.getOrNull()
+                }
+                val boxscoreDeferred = async {
+                    runCatching { get("$baseUrl/api/gameday/boxscore/$gameId") }.getOrNull()
+                }
+
+                val infoRaw = infoDeferred.await()
+                val pbpRaw = pbpDeferred.await()
+                val teamStatsRaw = teamStatsDeferred.await()
+                val boxscoreRaw = boxscoreDeferred.await()
+
+                val baseDetail = infoRaw?.let { runCatching { ShlParser.parseGameDetail(it, baseGame) }.getOrNull() }
+                    ?: GameDetail(
+                        game = baseGame,
+                        periods = emptyList(),
+                        headToHeadStats = emptyList(),
+                        topScorers = emptyList()
+                    )
+
+                val parsedPbp = pbpRaw?.let {
+                    runCatching { ShlParser.parsePlayByPlay(it, baseGame.homeTeamCode) }.getOrNull()
+                }
+                val extendedStats = teamStatsRaw?.let {
+                    runCatching { ShlParser.parseExtendedTeamStats(it) }.getOrNull()
+                }.orEmpty()
+                val goalies = boxscoreRaw?.let {
+                    runCatching {
+                        ShlParser.parseGoalieStats(it, baseGame.homeTeamCode, baseGame.awayTeamCode)
+                    }.getOrNull()
+                }.orEmpty()
+
+                baseDetail.copy(
+                    headToHeadStats = if (extendedStats.isNotEmpty()) extendedStats else baseDetail.headToHeadStats,
+                    attendance = parsedPbp?.attendance,
+                    playByPlay = parsedPbp?.events.orEmpty(),
+                    goalieStats = goalies
+                )
+            }
         }
 
     private fun get(url: String): String {

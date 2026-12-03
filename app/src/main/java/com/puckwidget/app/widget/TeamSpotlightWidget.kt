@@ -10,12 +10,15 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -105,7 +108,7 @@ class TeamSpotlightWidget : GlanceAppWidget() {
                 teamCode = widgetTeamCode,
                 nowEpochMs = nowMs,
                 lastN = 5,
-                upcomingN = 4
+                upcomingN = 5
             )
         } else {
             TeamFormSummary(emptyList(), null, emptyList())
@@ -124,6 +127,7 @@ class TeamSpotlightWidget : GlanceAppWidget() {
                 add(it.awayTeamCode)
             }
             neighborhood.forEach { add(it.row.teamCode) }
+            form.recentEntries.forEach { add(it.opponentCode) }
             form.upcomingGames.forEach {
                 add(it.homeTeamCode)
                 add(it.awayTeamCode)
@@ -189,12 +193,11 @@ private fun TeamSpotlightContent(
             .fillMaxSize()
             .background(GlanceTheme.colors.widgetBackground)
             .cornerRadius(20.dp)
-            .clickable(clickAction)
             .padding(12.dp)
     ) {
-        // Header: Team crest + name + live rank & delta + refresh
+        // Fixed Header: Team crest + name + live rank & delta + streak + refresh
         Row(
-            modifier = GlanceModifier.fillMaxWidth(),
+            modifier = GlanceModifier.fillMaxWidth().clickable(clickAction),
             verticalAlignment = Alignment.CenterVertically
         ) {
             WidgetTeamCrest(
@@ -262,7 +265,7 @@ private fun TeamSpotlightContent(
 
         if (game == null || teamCode == null) {
             Box(
-                modifier = GlanceModifier.fillMaxSize(),
+                modifier = GlanceModifier.fillMaxSize().clickable(openAppTabAction(context, "widgets")),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -276,11 +279,250 @@ private fun TeamSpotlightContent(
             return@Column
         }
 
-        val isHome = game.homeTeamCode.equals(teamCode, ignoreCase = true)
-        val opponentCode = if (isHome) game.awayTeamCode else game.homeTeamCode
-        val prefix = if (isHome) "vs" else "@"
+        // Compact 2x2 or 4x2 (non-tall): render tight non-scrolling layout
+        if (!sizeClass.isMediumOrTaller) {
+            FeaturedMatchSection(
+                context = context,
+                sizeClass = sizeClass,
+                teamCode = teamCode,
+                standing = standing,
+                selection = selection,
+                game = game,
+                logos = logos
+            )
+            if (sizeClass.isWide && form.recentEntries.isNotEmpty()) {
+                Spacer(GlanceModifier.height(6.dp))
+                FormStripRow(form = form)
+            }
+            return@Column
+        }
 
-        // Status pill + record on wide
+        // Medium (4x3) and Large (4x4+): Scrollable LazyColumn so Upcoming Games, Form,
+        // Recent Results, and Live Table slice NEVER clip off the bottom of the widget!
+        val upcomingGames = form.upcomingGames
+            .filter { it.id != game.id }
+            .ifEmpty { form.upcomingGames }
+            .take(if (sizeClass.isTall) 4 else 3)
+
+        LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
+            // 1. Featured Match Card
+            item {
+                FeaturedMatchSection(
+                    context = context,
+                    sizeClass = sizeClass,
+                    teamCode = teamCode,
+                    standing = standing,
+                    selection = selection,
+                    game = game,
+                    logos = logos
+                )
+                Spacer(GlanceModifier.height(8.dp))
+            }
+
+            // 2. Last 5 Form strip
+            if (form.recentEntries.isNotEmpty()) {
+                item {
+                    FormStripRow(form = form)
+                    Spacer(GlanceModifier.height(8.dp))
+                }
+            }
+
+            // 3. Upcoming Schedule (Guaranteed visible & scrollable!)
+            if (upcomingGames.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "UPCOMING GAMES",
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Spacer(GlanceModifier.height(3.dp))
+                }
+                items(upcomingGames, itemId = { ("up_" + it.id).hashCode().toLong() }) { nextGame ->
+                    val home = nextGame.homeTeamCode.equals(teamCode, ignoreCase = true)
+                    val opp = if (home) nextGame.awayTeamCode else nextGame.homeTeamCode
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .background(GlanceTheme.colors.surfaceVariant)
+                            .cornerRadius(8.dp)
+                            .clickable(openGameDetailAction(context, nextGame.id))
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        WidgetTeamCrest(teamCode = opp, bitmap = logos[opp], size = 15.dp)
+                        Spacer(GlanceModifier.width(6.dp))
+                        Text(
+                            text = "${if (home) "vs" else "@"} $opp",
+                            modifier = GlanceModifier.defaultWeight(),
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurface,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = WidgetFormatters.formatDayAndTime(nextGame.startTimeEpochMs),
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurfaceVariant,
+                                fontSize = 10.sp
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(GlanceModifier.height(3.dp))
+                }
+                item { Spacer(GlanceModifier.height(5.dp)) }
+            }
+
+            // 4. Recent Results (consolidated from Team Form & Schedule, shown in tall mode)
+            if (sizeClass.isTall && form.recentEntries.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "RECENT RESULTS",
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Spacer(GlanceModifier.height(3.dp))
+                }
+                items(
+                    form.recentEntries.takeLast(3).reversed(),
+                    itemId = { ("rec_" + it.gameId).hashCode().toLong() }
+                ) { entry ->
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .background(GlanceTheme.colors.surfaceVariant)
+                            .cornerRadius(8.dp)
+                            .clickable(openGameDetailAction(context, entry.gameId))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FormOutcomeDot(entry.outcome, size = 16.dp)
+                        Spacer(GlanceModifier.width(6.dp))
+                        WidgetTeamCrest(entry.opponentCode, logos[entry.opponentCode], size = 14.dp)
+                        Spacer(GlanceModifier.width(4.dp))
+                        Text(
+                            text = "${if (entry.isHome) "vs" else "@"} ${entry.opponentCode}",
+                            modifier = GlanceModifier.defaultWeight(),
+                            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 11.sp),
+                            maxLines = 1
+                        )
+                        val suffix = if (entry.overtimeOrShootout) " OT" else ""
+                        Text(
+                            text = "${entry.teamScore}–${entry.opponentScore}$suffix",
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurface,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(GlanceModifier.height(3.dp))
+                }
+                item { Spacer(GlanceModifier.height(5.dp)) }
+            }
+
+            // 5. 3-Team Live Table Position Slice
+            if (neighborhood.isNotEmpty()) {
+                item {
+                    Text(
+                        text = if (isLiveTable) "LIVE TABLE POSITION" else "TABLE POSITION",
+                        style = TextStyle(
+                            color = if (isLiveTable) LiveBadgeColorProvider else GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Spacer(GlanceModifier.height(3.dp))
+                }
+                items(neighborhood, itemId = { ("nb_" + it.row.teamCode).hashCode().toLong() }) { nRow ->
+                    val isTarget = nRow.row.teamCode.equals(teamCode, ignoreCase = true)
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .background(
+                                if (isTarget) GlanceTheme.colors.primaryContainer
+                                else GlanceTheme.colors.surfaceVariant
+                            )
+                            .cornerRadius(8.dp)
+                            .clickable(openAppTabAction(context, "standings"))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = GlanceModifier
+                                .width(3.dp)
+                                .height(13.dp)
+                                .cornerRadius(2.dp)
+                                .background(zoneColorProvider(nRow.row.zone))
+                        ) {}
+                        Spacer(GlanceModifier.width(4.dp))
+                        Text(
+                            text = "${nRow.row.rank}",
+                            modifier = GlanceModifier.width(16.dp),
+                            style = TextStyle(
+                                color = if (isTarget) GlanceTheme.colors.onPrimaryContainer else GlanceTheme.colors.onSurfaceVariant,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        WidgetTeamCrest(teamCode = nRow.row.teamCode, bitmap = logos[nRow.row.teamCode], size = 14.dp)
+                        Spacer(GlanceModifier.width(4.dp))
+                        Text(
+                            text = nRow.row.shortName,
+                            modifier = GlanceModifier.defaultWeight(),
+                            style = TextStyle(
+                                color = if (isTarget) GlanceTheme.colors.onPrimaryContainer else GlanceTheme.colors.onSurface,
+                                fontSize = 10.sp,
+                                fontWeight = if (isTarget) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            maxLines = 1
+                        )
+                        if (nRow.rankDelta != 0) {
+                            RankDeltaBadge(nRow.rankDelta)
+                            Spacer(GlanceModifier.width(4.dp))
+                        }
+                        Text(
+                            text = "${nRow.row.points}p",
+                            modifier = GlanceModifier.width(28.dp),
+                            style = TextStyle(
+                                color = if (isTarget) GlanceTheme.colors.onPrimaryContainer else GlanceTheme.colors.onSurface,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.End
+                            )
+                        )
+                    }
+                    Spacer(GlanceModifier.height(2.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedMatchSection(
+    context: Context,
+    sizeClass: WidgetSizeClass,
+    teamCode: String,
+    standing: com.puckwidget.app.domain.model.StandingRow?,
+    selection: TeamSpotlightSelection,
+    game: HockeyGame,
+    logos: Map<String, Bitmap?>
+) {
+    val isHome = game.homeTeamCode.equals(teamCode, ignoreCase = true)
+    val opponentCode = if (isHome) game.awayTeamCode else game.homeTeamCode
+    val prefix = if (isHome) "vs" else "@"
+
+    Column(modifier = GlanceModifier.fillMaxWidth()) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -318,14 +560,14 @@ private fun TeamSpotlightContent(
             }
         }
 
-        Spacer(GlanceModifier.height(6.dp))
+        Spacer(GlanceModifier.height(5.dp))
 
-        // Matchup & Score Card
         Row(
             modifier = GlanceModifier
                 .fillMaxWidth()
                 .background(GlanceTheme.colors.surfaceVariant)
                 .cornerRadius(12.dp)
+                .clickable(openGameDetailAction(context, game.id))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -381,152 +623,31 @@ private fun TeamSpotlightContent(
                 )
             }
         }
+    }
+}
 
-        // Progressive Enhancement 1 (Wide or Medium/Tall): Last 5 Form dots
-        if ((sizeClass.isWide || sizeClass.isMediumOrTaller) && form.recentEntries.isNotEmpty()) {
-            Spacer(GlanceModifier.height(8.dp))
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "FORM",
-                    style = TextStyle(
-                        color = GlanceTheme.colors.onSurfaceVariant,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-                Spacer(GlanceModifier.width(6.dp))
-                form.recentEntries.forEach { entry ->
-                    FormOutcomeDot(outcome = entry.outcome, size = 17.dp)
-                    Spacer(GlanceModifier.width(4.dp))
-                }
-            }
-        }
-
-        // Progressive Enhancement 2 (Medium/Tall): Next Upcoming Fixtures
-        val upcomingAfterFeatured = form.upcomingGames.filter { it.id != game.id }.take(if (sizeClass.isTall) 2 else 1)
-        if (sizeClass.isMediumOrTaller && upcomingAfterFeatured.isNotEmpty()) {
-            Spacer(GlanceModifier.height(8.dp))
-            Text(
-                text = "UPCOMING",
-                style = TextStyle(
-                    color = GlanceTheme.colors.onSurfaceVariant,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold
-                )
+@Composable
+private fun FormStripRow(form: TeamFormSummary) {
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .background(GlanceTheme.colors.surfaceVariant)
+            .cornerRadius(10.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "FORM",
+            style = TextStyle(
+                color = GlanceTheme.colors.onSurfaceVariant,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold
             )
-            Spacer(GlanceModifier.height(3.dp))
-            upcomingAfterFeatured.forEach { nextGame ->
-                val home = nextGame.homeTeamCode.equals(teamCode, ignoreCase = true)
-                val opp = if (home) nextGame.awayTeamCode else nextGame.homeTeamCode
-                Row(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .background(GlanceTheme.colors.surfaceVariant)
-                        .cornerRadius(8.dp)
-                        .clickable(openGameDetailAction(context, nextGame.id))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    WidgetTeamCrest(teamCode = opp, bitmap = logos[opp], size = 14.dp)
-                    Spacer(GlanceModifier.width(5.dp))
-                    Text(
-                        text = "${if (home) "vs" else "@"} $opp",
-                        modifier = GlanceModifier.defaultWeight(),
-                        style = TextStyle(
-                            color = GlanceTheme.colors.onSurface,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        maxLines = 1
-                    )
-                    Text(
-                        text = WidgetFormatters.formatDayAndTime(nextGame.startTimeEpochMs),
-                        style = TextStyle(
-                            color = GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = 10.sp
-                        ),
-                        maxLines = 1
-                    )
-                }
-                Spacer(GlanceModifier.height(3.dp))
-            }
-        }
-
-        // Progressive Enhancement 3 (Tall 4x4): 3-Team Live Standings Slice around club
-        if (sizeClass.isTall && neighborhood.isNotEmpty()) {
-            Spacer(GlanceModifier.height(6.dp))
-            Text(
-                text = if (isLiveTable) "LIVE TABLE POSITION" else "TABLE POSITION",
-                style = TextStyle(
-                    color = if (isLiveTable) LiveBadgeColorProvider else GlanceTheme.colors.onSurfaceVariant,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            )
-            Spacer(GlanceModifier.height(3.dp))
-            neighborhood.forEach { nRow ->
-                val isTarget = nRow.row.teamCode.equals(teamCode, ignoreCase = true)
-                Row(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .background(
-                            if (isTarget) GlanceTheme.colors.primaryContainer
-                            else GlanceTheme.colors.surfaceVariant
-                        )
-                        .cornerRadius(8.dp)
-                        .clickable(openAppTabAction(context, "standings"))
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = GlanceModifier
-                            .width(3.dp)
-                            .height(12.dp)
-                            .cornerRadius(2.dp)
-                            .background(zoneColorProvider(nRow.row.zone))
-                    ) {}
-                    Spacer(GlanceModifier.width(4.dp))
-                    Text(
-                        text = "${nRow.row.rank}",
-                        modifier = GlanceModifier.width(16.dp),
-                        style = TextStyle(
-                            color = if (isTarget) GlanceTheme.colors.onPrimaryContainer else GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                    WidgetTeamCrest(teamCode = nRow.row.teamCode, bitmap = logos[nRow.row.teamCode], size = 14.dp)
-                    Spacer(GlanceModifier.width(4.dp))
-                    Text(
-                        text = nRow.row.shortName,
-                        modifier = GlanceModifier.defaultWeight(),
-                        style = TextStyle(
-                            color = if (isTarget) GlanceTheme.colors.onPrimaryContainer else GlanceTheme.colors.onSurface,
-                            fontSize = 10.sp,
-                            fontWeight = if (isTarget) FontWeight.Bold else FontWeight.Normal
-                        ),
-                        maxLines = 1
-                    )
-                    if (nRow.rankDelta != 0) {
-                        RankDeltaBadge(nRow.rankDelta)
-                        Spacer(GlanceModifier.width(4.dp))
-                    }
-                    Text(
-                        text = "${nRow.row.points}p",
-                        modifier = GlanceModifier.width(28.dp),
-                        style = TextStyle(
-                            color = if (isTarget) GlanceTheme.colors.onPrimaryContainer else GlanceTheme.colors.onSurface,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.End
-                        )
-                    )
-                }
-                Spacer(GlanceModifier.height(2.dp))
-            }
+        )
+        Spacer(GlanceModifier.width(6.dp))
+        form.recentEntries.forEach { entry ->
+            FormOutcomeDot(outcome = entry.outcome, size = 17.dp)
+            Spacer(GlanceModifier.width(4.dp))
         }
     }
 }
@@ -537,7 +658,7 @@ private fun StripTeamSpotlight(
     liveStanding: LiveStandingRow?,
     game: HockeyGame?,
     teamLogo: Bitmap?,
-    clickAction: androidx.glance.action.Action
+    clickAction: Action
 ) {
     Row(
         modifier = GlanceModifier

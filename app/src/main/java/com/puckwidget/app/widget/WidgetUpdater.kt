@@ -11,7 +11,6 @@ object WidgetUpdater {
         runCatching { TeamSpotlightWidget().updateAll(appContext) }
         runCatching { DashboardWidget().updateAll(appContext) }
         runCatching { MiniScoreWidget().updateAll(appContext) }
-        runCatching { TeamFormScheduleWidget().updateAll(appContext) }
         runCatching { CutlineWidget().updateAll(appContext) }
     }
 }

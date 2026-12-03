@@ -183,3 +183,131 @@ data class ShlBestScorerDto(
     val teamCode: String = "",
     val totalPoints: Int = 0
 )
+
+// --- Play-by-Play (/api/gameday/play-by-play/{uuid}) ---
+
+@Serializable
+data class ShlPbpEventDto(
+    val eventId: Int? = null,
+    val eventUuid: String = "",
+    val type: String = "",
+    val period: Int = 0,
+    val time: String = "",
+    val attendance: Int? = null,
+    val eventTeam: ShlPbpTeamDto? = null,
+    val player: ShlPbpPlayerDto? = null,
+    val assists: ShlPbpAssistsDto? = null,
+    val locationX: Float? = null,
+    val locationY: Float? = null,
+    val homeGoals: Int? = null,
+    val awayGoals: Int? = null,
+    val goalStatus: String? = null,
+    val isEmptyNetGoal: Boolean = false,
+    val isPenaltyShot: Boolean = false,
+    val offence: String? = null,
+    val variant: ShlPbpPenaltyVariantDto? = null,
+    val finished: Boolean? = null,
+    val started: Boolean? = null
+)
+
+@Serializable
+data class ShlPbpTeamDto(
+    val teamId: String = "",
+    val teamCode: String = "",
+    val teamName: String = "",
+    val place: String = ""
+)
+
+@Serializable
+data class ShlPbpPlayerDto(
+    val playerId: String = "",
+    val firstName: String = "",
+    val familyName: String = "",
+    val jerseyToday: String? = null
+)
+
+@Serializable
+data class ShlPbpAssistsDto(
+    val first: ShlPbpPlayerDto? = null,
+    val second: ShlPbpPlayerDto? = null
+)
+
+@Serializable
+data class ShlPbpPenaltyVariantDto(
+    val shortName: String = "",
+    val description: String = ""
+)
+
+// --- Team Stats (/api/gameday/team-stats/{uuid}) ---
+
+@Serializable
+data class ShlTeamStatsResponse(
+    val home: ShlTeamStatsSideDto? = null,
+    val away: ShlTeamStatsSideDto? = null
+)
+
+@Serializable
+data class ShlTeamStatsSideDto(
+    val teamCode: String = "",
+    val statistics: List<ShlPeriodTeamStatsDto> = emptyList()
+)
+
+@Serializable
+data class ShlPeriodTeamStatsDto(
+    val period: Int = 0,
+    val parsedTotalStatistics: List<ShlStatKeyValueDto> = emptyList()
+)
+
+@Serializable
+data class ShlStatKeyValueDto(
+    val key: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
+    val value: String = ""
+)
+
+// --- Boxscore Goalkeepers (/api/gameday/boxscore/{uuid}) ---
+
+@Serializable
+data class ShlBoxscoreResponse(
+    val gkStats: ShlBoxscoreGkSidesDto? = null,
+    val goalkeepers: ShlBoxscoreGkMetaSidesDto? = null
+)
+
+@Serializable
+data class ShlBoxscoreGkSidesDto(
+    val homeTeamValue: List<ShlGoalieStatRowDto> = emptyList(),
+    val awayTeamValue: List<ShlGoalieStatRowDto> = emptyList()
+)
+
+@Serializable
+data class ShlBoxscoreGkMetaSidesDto(
+    val homeTeamValue: Map<String, ShlBoxscorePlayerMetaDto> = emptyMap(),
+    val awayTeamValue: Map<String, ShlBoxscorePlayerMetaDto> = emptyMap()
+)
+
+@Serializable
+data class ShlBoxscorePlayerMetaDto(
+    val fullName: String = "",
+    val firstName: String = "",
+    val lastName: String = ""
+)
+
+@Serializable
+data class ShlGoalieStatRowDto(
+    @SerialName("GA") val ga: Int = 0,
+    @SerialName("SOGA") val soga: Int = 0,
+    @SerialName("SVS") val svs: Int = 0,
+    @SerialName("SVS%")
+    @Serializable(with = FlexibleStringSerializer::class)
+    val svsPct: String = "0",
+    val info: ShlGoalieRowInfoDto? = null
+)
+
+@Serializable
+data class ShlGoalieRowInfoDto(
+    val period: Int = 0,
+    @Serializable(with = FlexibleStringSerializer::class)
+    val playerId: String = "",
+    val teamId: String = "",
+    val team: String = ""
+)
