@@ -102,9 +102,11 @@ fun HockeyApp(
                 GamesScreen(
                     games = games,
                     preferences = preferences,
+                    availableLeagues = viewModel.availableLeagues,
                     selectedFilter = selectedFilter,
                     isRefreshing = isRefreshing,
                     syncError = syncError,
+                    onSelectLeague = viewModel::setSelectedLeague,
                     onSelectFilter = viewModel::selectFilter,
                     onRefresh = viewModel::syncNow,
                     onGameClick = { gameId ->
@@ -118,7 +120,9 @@ fun HockeyApp(
                     officialStandings = standings,
                     liveStandings = liveStandings,
                     preferences = preferences,
+                    availableLeagues = viewModel.availableLeagues,
                     isRefreshing = isRefreshing,
+                    onSelectLeague = viewModel::setSelectedLeague,
                     onRefresh = viewModel::syncNow,
                     onToggleFavoriteTeam = { code ->
                         val next = if (preferences.favoriteTeamCode.equals(code, ignoreCase = true)) {
@@ -158,6 +162,7 @@ fun HockeyApp(
                 }
                 GameDetailScreen(
                     state = gameDetailState,
+                    onRequestGoalReplay = viewModel::loadGoalReplay,
                     onBack = { navController.popBackStack() }
                 )
             }

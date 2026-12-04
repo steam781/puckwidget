@@ -134,14 +134,20 @@ class HockeyRepository(
         }
     }
 
-    suspend fun loadGameDetail(gameId: String): GameDetail? {
-        val game = localStore.getGameById(gameId) ?: return null
+    suspend fun loadGameDetail(gameId: String, leagueId: LeagueId? = null): GameDetail? {
+        val game = if (leagueId != null) {
+            localStore.getGameByLeagueAndId(leagueId, gameId)
+        } else {
+            localStore.getGameById(gameId)
+        } ?: return null
         val source = dataSourceRegistry.get(game.leagueId)
         val rawDetail = source.fetchGameDetail(gameId, game) ?: GameDetail(
             game = game,
             periods = emptyList(),
             headToHeadStats = emptyList(),
-            topScorers = emptyList()
+            topScorers = emptyList(),
+            rinkStandard = game.leagueId.rinkStandard,
+            capabilities = source.capabilities
         )
         val allGames = localStore.getGames(game.leagueId)
         val standings = localStore.getStandings(game.leagueId)
@@ -150,6 +156,18 @@ class HockeyRepository(
             allGames = allGames,
             standings = standings
         )
-        return rawDetail.copy(afterGameSummary = summary)
+        return rawDetail.copy(
+            afterGameSummary = summary,
+            rinkStandard = game.leagueId.rinkStandard,
+            capabilities = source.capabilities
+        )
+    }
+
+    suspend fun loadGoalReplay(
+        game: HockeyGame,
+        event: com.puckwidget.app.domain.model.PlayByPlayEvent
+    ): com.puckwidget.app.domain.model.GoalTrackingReplay? {
+        val source = dataSourceRegistry.get(game.leagueId)
+        return runCatching { source.fetchGoalReplay(game.id, event, game) }.getOrNull()
     }
 }

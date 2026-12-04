@@ -43,7 +43,8 @@ data class TeamEntity(
 
 @Entity(tableName = "games")
 data class GameEntity(
-    @PrimaryKey val id: String,
+    @PrimaryKey val compositeKey: String,
+    val id: String,
     val leagueCode: String,
     val roundNumber: Int?,
     val startTimeEpochMs: Long,
@@ -85,6 +86,7 @@ data class GameEntity(
 
     companion object {
         fun fromDomain(game: HockeyGame): GameEntity = GameEntity(
+            compositeKey = "${game.leagueId.code}_${game.id}",
             id = game.id,
             leagueCode = game.leagueId.code,
             roundNumber = game.roundNumber,

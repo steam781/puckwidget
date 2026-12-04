@@ -1,30 +1,38 @@
 # PuckWidget 🏒
 
-An Android app built with **Kotlin**, **Jetpack Compose (Material 3)**, and **Jetpack Glance** that brings live ice hockey scores, match schedules, a **real-time Live Standings table**, an **interactive Hockey Rink Shot Map & Play-by-Play**, and **After-Game Summary & Insights** to your phone — starting with **SHL (Svenska Hockeyligan)** and architected for multi-league expansion.
+An Android app built with **Kotlin**, **Jetpack Compose (Material 3)**, and **Jetpack Glance** that brings live ice hockey scores, match schedules, a **real-time Live Standings table**, a **multi-league Match Center with a 3-stage Cinematic Shot-to-Goal Animation**, **Goal-Cage Zone Heatmaps**, **12-player on-ice tracking**, **NHL 10Hz passing & goal replays**, and **After-Game Summary & Insights** to your phone — supporting **SHL**, **NHL**, **Finnish Liiga**, and **Norwegian EHL**.
 
 ---
 
 ## Features
 
-### 6 Distinct Adaptive Material You Home Screen Widgets (Jetpack Glance)
-Every widget adapts to Android 12+ **Material You Dynamic Color** (with a Nordic Ice Light/Dark palette on Android 8–11), includes a one-tap refresh button, and **scales its information and features dynamically as you resize it**:
+### 4 Supported Leagues with Verified Public Tracking Feeds
+Switch leagues right from the **Games** and **Standings** screens:
+- **SHL (Svenska Hockeyligan)**: Calibrated StatNet `0.925 dm/unit` IIHF rink coordinates, verified shot outcomes (`Goal`, `Saved`, `Blocked`, `Wide`, `Post`), `+ / −` on-ice players (`pop`/`nep`), shootout attempts, extended team stats, and goalie matchups.
+- **NHL (`NHL • Replay`)**: Regulation `200×85 ft` NHL rink, NHL `2–2–1–0` live standings, and lazy **10Hz NHL EDGE Goal Replays** with smooth 60fps interpolated 12-player movement, puck trails, **reconstructed directed passing lines** (`Primary` / `Secondary` / `Rebound`), speed (`0.5x / 1x / 2x`), and timeline scrubbing.
+- **Finnish Liiga (`Liiga • 12P`)**: Wisehockey shotmaps with **12-player on-ice start positions** on every shot type (`Goal`, `Saved`, `Blocked`, `Missed`) plus skating and passing stats.
+- **Norwegian EHL (`EHL • Net Map`)**: Wisehockey 2D **`shotDirection` Goal-Cage Zone Heatmap** (3×2 on-net + 3 off-target surround zones), shot speed (`km/h`), `xG`, screeners, and lateral-pass indicators.
 
-1. **All-in-One Hockey Hub (`3×3` → `5×5`)**: Combines your club banner, live scores, and live table with interactive **Overview / Games / Live Table** tab pills directly on your home screen.
-2. **Favorite Team Spotlight (`2×1` → `4×4`)**: Unified scrollable club hub scaling from a 1-row strip (`2×1`) → compact card (`2×2`) → wide card with Last 5 form & streak (`4×2`) → full scrollable hub (`4×3`/`4×4`) with **Upcoming Games**, **Recent Results**, **Last 5 Form**, and a **3-team Live Table slice**.
-3. **Live Standings Table (`2×2` → `5×5`)**: Automatically switches to **Live Table** during matches with `▲/▼` rank changes and `+3/+2/+1` live points. Scales from a `2×2` compact slice up to `5×5` with `W`, `GF:GA`, and zone legend.
-4. **Games & Live Scores (`2×2` → `5×5`)**: Scales from a compact match ticker to expanded cards with full club names, arenas, rounds, and live period/clock pills.
-5. **Mini Score & Countdown Pill (`2×1` → `5×1`)**: Single-row strip showing live score & clock or countdown to puck drop (`in 45m`), expanding to show crests, live ranks, and refresh.
-6. **Playoff & Relegation Cutlines (`3×2` → `5×4`)**: Live race around SHL **Top 6 Quarterfinals**, **Play-In (7–10)**, and **Relegation Play-Out (13–14)** cutlines with point gaps and dual view when tall.
+### 3-Stage Choreographed Shot-to-Goal Cinematic Animation
+Tap any shot or goal dot on the rink (with `Auto-Animate` enabled, or press **▶ Replay Shot** anytime):
+1. **Stage 1 — Glide & Zoom Down Ice**: Smoothly zooms and pans the rink camera toward the shooter and target net.
+2. **Stage 2 — Puck Flight & Impact**: Animates the puck along its shot trajectory from release point to goal with a glowing trail and impact pulse (or scrubs the live 10Hz NHL tracking replay).
+3. **Stage 3 — Goal-Cage Tilt & Morph** *(when verified 2D net-face coordinates exist, e.g. EHL)*: Tilts smoothly into a front-facing 1.5:1 hockey cage view showing the exact landing zone, off-target callout, and shot speed.
+Includes `Reset View`, `▶ Replay Shot`, and `Auto-Animate / Static Map` controls.
+
+### 6 Adaptive Material You Home Screen Widgets (Jetpack Glance)
+Every widget adapts to Android 12+ **Material You Dynamic Color** (with a Nordic Ice Light/Dark palette on Android 8–11), includes a one-tap refresh button, and **scales its information dynamically as you resize it**:
+1. **All-in-One Hockey Hub (`3×3` → `5×5`)**: Club banner, live scores, and live table with interactive **Overview / Games / Live Table** tab pills.
+2. **Favorite Team Spotlight (`2×1` → `4×4`)**: Unified scrollable club hub with featured match, Last 5 Form, **Upcoming Games**, **Recent Results**, and a **3-team Live Table slice**.
+3. **Live Standings Table (`2×2` → `5×5`)**: Real-time Live Table with `▲/▼` rank deltas and `+3/+2/+1` live points.
+4. **Games & Live Scores (`2×2` → `5×5`)**: Compact ticker scaling up to full match cards with arenas, rounds, and live period/clock pills.
+5. **Mini Score & Countdown Pill (`2×1` → `5×1`)**: Single-row strip with live score/clock or countdown to puck drop.
+6. **Playoff & Relegation Cutlines (`3×2` → `5×4`)**: Live race around Top 6 Quarterfinals, Play-In, and Relegation cutlines with point gaps.
 
 ### 3-Tab Match Center (Companion App)
-Tap any game (or use the quick-jump Match Center banner on the Games screen) for:
-- **After-Game Summary & Insights**: Period scoring grid, attendance, auto-generated match recap narrative, **Form / Streak / Home-Away / Head-to-Head** facts, full **Team Stats** (SOG, Shooting %, Faceoffs %, Power Play, Hits, Blocked Shots, Saves, PIM), **Goalie Matchup** (Saves, SOGA, SV%), and Top Performers.
-- **Interactive IIHF Hockey Rink & Shot Map**: Regulation 60×30 m hockey rink plotting real SHL shot & goal coordinates (`locationX`, `locationY`), filterable by period, team, and goals-only — tap any dot on the ice for shooter, time, situation (`EQ`/`PP1`/`SH1`/`EN`), and assists.
-- **Play-by-Play Timeline**: Filterable feed of goals, penalties, goalkeeper changes, periods, and shots — tap any shot/goal to jump directly to its location on the rink.
-
-### Live Standings & Smart Gameday Refresh
-- **Live Table Engine**: Official SHL **3–2–1–0** live point rules with double-count protection and official tiebreakers, plus a `Live | Official` toggle in the app.
-- **Smart Gameday Refresh**: WorkManager polls every 30 min when idle and accelerates to 2 min during active games, plus instant tap-to-refresh on every widget.
+- **After-Game Summary & Insights**: Period scoring grid, attendance, auto-generated match recap narrative, Form/Streak/Home-Away/H2H facts, Team Stats comparison, Goalie Matchup, and Top Performers.
+- **Interactive Rink Map & Net Heatmap**: IIHF (`60×30 m`) and NHL (`200×85 ft`) rinks, 5 distinct shot-outcome shapes (`Goal`, `Saved`, `Blocked`, `Wide`, `Post`), period/team/outcome filters, 12-player overlays, NHL passing arrows, and interactive EHL Goal-Cage Zone Heatmap.
+- **Play-by-Play Timeline**: Chronological feed (`↑ 1st → Final` / `↓ Latest` sort toggle) with period end markers and tap-to-jump-to-rink.
 
 ---
 

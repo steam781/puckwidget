@@ -63,9 +63,11 @@ private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefau
 fun GamesScreen(
     games: List<HockeyGame>,
     preferences: UserPreferences,
+    availableLeagues: List<com.puckwidget.app.domain.model.LeagueId>,
     selectedFilter: GamesFilter,
     isRefreshing: Boolean,
     syncError: String?,
+    onSelectLeague: (com.puckwidget.app.domain.model.LeagueId) -> Unit,
     onSelectFilter: (GamesFilter) -> Unit,
     onRefresh: () -> Unit,
     onGameClick: (String) -> Unit
@@ -107,7 +109,7 @@ fun GamesScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = preferences.seasonLabel,
+                        text = "${preferences.selectedLeague.country} • ${preferences.seasonLabel}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -119,6 +121,28 @@ fun GamesScreen(
                 }
             }
         )
+
+        if (availableLeagues.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(bottom = 4.dp)
+            ) {
+                items(availableLeagues) { league ->
+                    val badge = when (league) {
+                        com.puckwidget.app.domain.model.LeagueId.SHL -> "SHL"
+                        com.puckwidget.app.domain.model.LeagueId.NHL -> "NHL • Replay"
+                        com.puckwidget.app.domain.model.LeagueId.LIIGA -> "Liiga • 12P"
+                        com.puckwidget.app.domain.model.LeagueId.EHL -> "EHL • Net Map"
+                    }
+                    FilterChip(
+                        selected = league == preferences.selectedLeague,
+                        onClick = { onSelectLeague(league) },
+                        label = { Text(badge, fontWeight = FontWeight.SemiBold) }
+                    )
+                }
+            }
+        }
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),

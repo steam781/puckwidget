@@ -191,4 +191,130 @@ class ShlPlayByPlayParsingTest {
         assertEquals("Marek Langhamer", goalies[1].playerName)
         assertEquals(24, goalies[1].saves)
     }
+
+    @Test
+    fun parsePlayByPlay_mapsGoalSectionOutcomesOnIcePopNepAndShootoutAttempts() {
+        val enrichedJson = """
+            [
+              {
+                "eventId": 10,
+                "eventUuid": "shot-blocked",
+                "type": "shot",
+                "period": 1,
+                "time": "05:10",
+                "eventTeam": {"teamCode": "HV71", "place": "home"},
+                "player": {"playerId": "4800", "firstName": "Hugo", "familyName": "Fransson", "jerseyToday": "44"},
+                "locationX": 140,
+                "locationY": -30,
+                "goalSection": -3
+              },
+              {
+                "eventId": 11,
+                "eventUuid": "shot-post",
+                "type": "shot",
+                "period": 1,
+                "time": "06:20",
+                "eventTeam": {"teamCode": "HV71", "place": "home"},
+                "locationX": 70,
+                "locationY": 10,
+                "goalSection": -1
+              },
+              {
+                "eventId": 12,
+                "eventUuid": "shot-wide",
+                "type": "shot",
+                "period": 1,
+                "time": "07:30",
+                "eventTeam": {"teamCode": "HV71", "place": "home"},
+                "locationX": 85,
+                "locationY": 22,
+                "goalSection": 0
+              },
+              {
+                "eventId": 13,
+                "eventUuid": "shot-saved",
+                "type": "shot",
+                "period": 1,
+                "time": "08:40",
+                "eventTeam": {"teamCode": "HV71", "place": "home"},
+                "locationX": 60,
+                "locationY": -8,
+                "goalSection": 8
+              },
+              {
+                "eventId": 14,
+                "eventUuid": "goal-pop-nep",
+                "type": "goal",
+                "period": 2,
+                "time": "11:05",
+                "eventTeam": {"teamCode": "HV71", "place": "home"},
+                "player": {"playerId": "1001", "firstName": "André", "familyName": "Petersson", "jerseyToday": "20"},
+                "locationX": 45,
+                "locationY": 5,
+                "goalSection": 3,
+                "goalStatus": "EQ",
+                "homeGoals": 1,
+                "awayGoals": 0,
+                "pop": [
+                  {"playerId": "1001", "firstName": "André", "familyName": "Petersson", "jerseyToday": "20"},
+                  {"playerId": "1002", "firstName": "Henrik", "familyName": "Borgström", "jerseyToday": "9"}
+                ],
+                "nep": [
+                  {"playerId": "2001", "firstName": "Fredrik", "familyName": "Händemark", "jerseyToday": "63"}
+                ]
+              },
+              {
+                "eventId": 15,
+                "eventUuid": "so-goal",
+                "type": "shootout-penalty-shot",
+                "period": 5,
+                "time": "00:00",
+                "eventTeam": {"teamCode": "MIF", "place": "away"},
+                "player": {"playerId": "6119", "firstName": "Lauri", "familyName": "Pajuniemi", "jerseyToday": "48"},
+                "isGoal": true,
+                "goalSection": 2
+              },
+              {
+                "eventId": 16,
+                "eventUuid": "so-miss",
+                "type": "shootout-penalty-shot",
+                "period": 5,
+                "time": "00:00",
+                "eventTeam": {"teamCode": "HV71", "place": "home"},
+                "player": {"playerId": "1001", "firstName": "André", "familyName": "Petersson", "jerseyToday": "20"},
+                "isGoal": false,
+                "goalSection": -1
+              }
+            ]
+        """.trimIndent()
+
+        val events = ShlParser.parsePlayByPlay(enrichedJson, homeTeamCode = "HV71").events
+        assertEquals(7, events.size)
+
+        assertEquals(com.puckwidget.app.domain.model.ShotOutcome.BLOCKED, events[0].shotOutcome)
+        assertEquals(com.puckwidget.app.domain.model.ShotOutcome.POST, events[1].shotOutcome)
+        assertEquals(com.puckwidget.app.domain.model.ShotOutcome.WIDE, events[2].shotOutcome)
+        assertEquals(com.puckwidget.app.domain.model.ShotOutcome.SAVED, events[3].shotOutcome)
+        // Must NOT fabricate a GoalCageTarget from SHL goalSection (StatNet gs=8 collapse)
+        assertEquals(null, events[3].goalCageTarget)
+
+        val goal = events[4]
+        assertEquals(com.puckwidget.app.domain.model.ShotOutcome.GOAL, goal.shotOutcome)
+        assertEquals(null, goal.goalCageTarget)
+        assertEquals(2, goal.plusPlayersOnIce.size)
+        assertEquals("André Petersson", goal.plusPlayersOnIce[0].fullName)
+        assertEquals(1, goal.minusPlayersOnIce.size)
+        assertEquals("Fredrik Händemark", goal.minusPlayersOnIce[0].fullName)
+
+        val soGoal = events[5]
+        assertEquals(PlayEventType.GOAL, soGoal.type)
+        assertTrue(soGoal.isPenaltyShot)
+        assertEquals(com.puckwidget.app.domain.model.ShotOutcome.GOAL, soGoal.shotOutcome)
+
+        val soMiss = events[6]
+        assertEquals(PlayEventType.SHOT, soMiss.type)
+        assertTrue(soMiss.isPenaltyShot)
+        assertEquals(com.puckwidget.app.domain.model.ShotOutcome.POST, soMiss.shotOutcome)
+    }
 }
+

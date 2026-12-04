@@ -35,7 +35,9 @@ enum class GamesFilter(val label: String) {
 data class GameDetailUiState(
     val isLoading: Boolean = true,
     val detail: GameDetail? = null,
-    val error: String? = null
+    val error: String? = null,
+    val goalReplays: Map<String, com.puckwidget.app.domain.model.GoalTrackingReplay> = emptyMap(),
+    val loadingReplayEventId: String? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -147,7 +149,8 @@ class HockeyViewModel(application: Application) : AndroidViewModel(application) 
     fun loadGameDetail(gameId: String) {
         viewModelScope.launch {
             _gameDetailState.value = GameDetailUiState(isLoading = true)
-            val detail = repository.loadGameDetail(gameId)
+            val league = prefsRepo.getPreferences().selectedLeague
+            val detail = repository.loadGameDetail(gameId, league)
             if (detail != null) {
                 _gameDetailState.value = GameDetailUiState(isLoading = false, detail = detail)
             } else {
@@ -156,6 +159,23 @@ class HockeyViewModel(application: Application) : AndroidViewModel(application) 
                     error = "Game details not found"
                 )
             }
+        }
+    }
+
+    fun loadGoalReplay(event: com.puckwidget.app.domain.model.PlayByPlayEvent) {
+        val current = _gameDetailState.value
+        val game = current.detail?.game ?: return
+        if (event.trackingReplayUrl.isNullOrBlank()) return
+        if (event.id in current.goalReplays || current.loadingReplayEventId == event.id) return
+
+        viewModelScope.launch {
+            _gameDetailState.value = _gameDetailState.value.copy(loadingReplayEventId = event.id)
+            val replay = repository.loadGoalReplay(game, event)
+            val latest = _gameDetailState.value
+            _gameDetailState.value = latest.copy(
+                goalReplays = if (replay != null) latest.goalReplays + (event.id to replay) else latest.goalReplays,
+                loadingReplayEventId = if (latest.loadingReplayEventId == event.id) null else latest.loadingReplayEventId
+            )
         }
     }
 }

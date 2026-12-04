@@ -23,6 +23,11 @@ class ShlLeagueDataSource(
 
     override val leagueId: LeagueId = LeagueId.SHL
 
+    override val capabilities = com.puckwidget.app.domain.model.LeagueTrackingCapabilities(
+        supportsShotOutcomes = true,
+        supportsOnIceGoalRosters = true
+    )
+
     override suspend fun fetchSeasonSnapshot(): SeasonSnapshot = withContext(Dispatchers.IO) {
         val filterRaw = get("$baseUrl/api/sports-v2/season-series-game-types-filter")
         val filter = ShlParser.parseSeasonFilter(filterRaw)

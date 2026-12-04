@@ -73,12 +73,32 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.ZoomOutMap
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.graphicsLayer
+import com.puckwidget.app.domain.RinkGeometry
+import com.puckwidget.app.domain.model.GoalTrackingReplay
+import com.puckwidget.app.domain.model.ShotOutcome
+import kotlinx.coroutines.launch
+
 private val fullDateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d • HH:mm", Locale.ENGLISH)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GameDetailScreen(
     state: GameDetailUiState,
+    onRequestGoalReplay: (PlayByPlayEvent) -> Unit = {},
     onBack: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -156,13 +176,24 @@ fun GameDetailScreen(
                         1 -> RinkShotMapTab(
                             detail = detail,
                             selectedEventId = highlightedEventId,
-                            onSelectEvent = { highlightedEventId = it?.id }
+                            goalReplays = state.goalReplays,
+                            loadingReplayEventId = state.loadingReplayEventId,
+                            onSelectEvent = { ev ->
+                                highlightedEventId = ev?.id
+                                if (ev != null && !ev.trackingReplayUrl.isNullOrBlank()) {
+                                    onRequestGoalReplay(ev)
+                                }
+                            },
+                            onRequestGoalReplay = onRequestGoalReplay
                         )
                         2 -> PlayByPlayTimelineTab(
                             detail = detail,
                             onJumpToRink = { ev ->
                                 if (ev.hasCoordinates) {
                                     highlightedEventId = ev.id
+                                    if (!ev.trackingReplayUrl.isNullOrBlank()) {
+                                        onRequestGoalReplay(ev)
+                                    }
                                     selectedTab = 1
                                 }
                             }
@@ -641,15 +672,23 @@ private fun PeriodScoringCard(detail: GameDetail) {
     }
 }
 
-// --- TAB 2: INTERACTIVE HOCKEY RINK & SHOT MAP ---
+// --- TAB 2: INTERACTIVE HOCKEY RINK, CINEMATIC SHOT ANIMATION & GOAL-CAGE MAP ---
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RinkShotMapTab(
     detail: GameDetail,
     selectedEventId: String?,
-    onSelectEvent: (PlayByPlayEvent?) -> Unit
+    goalReplays: Map<String, GoalTrackingReplay>,
+    loadingReplayEventId: String?,
+    onSelectEvent: (PlayByPlayEvent?) -> Unit,
+    onRequestGoalReplay: (PlayByPlayEvent) -> Unit
 ) {
     val game = detail.game
+    val geometry = remember(detail.rinkStandard) { RinkGeometry.forStandard(detail.rinkStandard) }
+    val replayController = rememberShotReplayController()
+    val scope = rememberCoroutineScope()
+
     val shotEvents = remember(detail.playByPlay) {
         detail.playByPlay.filter {
             (it.type == PlayEventType.GOAL || it.type == PlayEventType.SHOT) && it.hasCoordinates
@@ -658,12 +697,18 @@ private fun RinkShotMapTab(
     val availablePeriods = remember(shotEvents) {
         shotEvents.map { it.period }.distinct().sorted()
     }
+    val hasCageData = remember(shotEvents) {
+        shotEvents.any { it.goalCageTarget != null }
+    }
 
-    var periodFilter by remember { mutableStateOf<Int?>(null) } // null = All
+    var periodFilter by remember { mutableStateOf<Int?>(null) }
     var teamFilter by remember { mutableStateOf("ALL") } // ALL, HOME, AWAY
-    var goalsOnly by remember { mutableStateOf(false) }
+    var outcomeFilter by remember { mutableStateOf("ALL") } // ALL, ON_GOAL, GOALS, POST, WIDE, BLOCKED
+    var cageZoneFilter by remember { mutableStateOf<String?>(null) }
+    var autoAnimate by remember { mutableStateOf(true) }
+    var showCageHeatmap by remember { mutableStateOf(false) }
 
-    val filteredEvents = remember(shotEvents, periodFilter, teamFilter, goalsOnly) {
+    val filteredEvents = remember(shotEvents, periodFilter, teamFilter, outcomeFilter, cageZoneFilter) {
         shotEvents.filter { ev ->
             val periodOk = periodFilter == null || ev.period == periodFilter
             val teamOk = when (teamFilter) {
@@ -671,14 +716,64 @@ private fun RinkShotMapTab(
                 "AWAY" -> !ev.isHomeTeam
                 else -> true
             }
-            val typeOk = !goalsOnly || ev.type == PlayEventType.GOAL
-            periodOk && teamOk && typeOk
+            val out = ev.effectiveOutcome
+            val outcomeOk = when (outcomeFilter) {
+                "GOALS" -> out == ShotOutcome.GOAL
+                "ON_GOAL" -> out == ShotOutcome.GOAL || out == ShotOutcome.SAVED
+                "POST" -> out == ShotOutcome.POST
+                "WIDE" -> out == ShotOutcome.WIDE
+                "BLOCKED" -> out == ShotOutcome.BLOCKED
+                else -> true
+            }
+            val zoneOk = cageZoneFilter == null || ev.goalCageTarget?.zoneLabel == cageZoneFilter
+            periodOk && teamOk && outcomeOk && zoneOk
         }
     }
 
-    val selectedEvent = remember(filteredEvents, selectedEventId) {
+    val selectedEvent = remember(filteredEvents, shotEvents, selectedEventId) {
         filteredEvents.firstOrNull { it.id == selectedEventId }
             ?: shotEvents.firstOrNull { it.id == selectedEventId }
+    }
+
+    val activeNhlReplay = selectedEvent?.let { goalReplays[it.id] }
+    val isLoadingReplay = selectedEvent != null && loadingReplayEventId == selectedEvent.id
+
+    // Trigger choreographed 3-stage Shot-to-Goal animation automatically on selection (or manual Replay)
+    LaunchedEffect(selectedEvent?.id, replayController.replayTrigger, autoAnimate, activeNhlReplay != null) {
+        val ev = selectedEvent
+        if (ev == null) {
+            replayController.resetToFullRink()
+        } else if (activeNhlReplay != null) {
+            replayController.nhlProgress = 0f
+            replayController.nhlReplayPlaying = true
+            replayController.focusCameraForNhlReplay(ev.isHomeTeam, geometry)
+        } else if (autoAnimate || replayController.replayTrigger > 0) {
+            replayController.playShotAnimation(ev, geometry)
+        }
+    }
+
+    // Drive smooth 60–120fps NHL 10Hz sprite playback loop
+    LaunchedEffect(activeNhlReplay?.eventId, replayController.nhlReplayPlaying, replayController.nhlPlaybackSpeed) {
+        val replay = activeNhlReplay ?: return@LaunchedEffect
+        val totalDurationSec = ((replay.frames.size - 1).coerceAtLeast(1)) / 10f
+        var lastFrameNs = 0L
+        while (replayController.nhlReplayPlaying) {
+            withFrameNanos { nowNs ->
+                if (lastFrameNs != 0L) {
+                    val dtSec = (nowNs - lastFrameNs) / 1_000_000_000f
+                    val next = replayController.nhlProgress + (dtSec * replayController.nhlPlaybackSpeed / totalDurationSec)
+                    replayController.nhlProgress = if (next >= 1f) 0f else next
+                }
+                lastFrameNs = nowNs
+            }
+        }
+    }
+
+    val activeNhlFrame = remember(activeNhlReplay, replayController.nhlProgress) {
+        activeNhlReplay?.let { ShotReplayController.interpolateFrame(it, replayController.nhlProgress) }
+    }
+    val activeNhlTrail = remember(activeNhlReplay, replayController.nhlProgress) {
+        activeNhlReplay?.let { ShotReplayController.puckTrail(it, replayController.nhlProgress) }.orEmpty()
     }
 
     val goalEvents = remember(filteredEvents) {
@@ -687,7 +782,7 @@ private fun RinkShotMapTab(
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         if (shotEvents.isEmpty()) {
@@ -721,7 +816,7 @@ private fun RinkShotMapTab(
             return@LazyColumn
         }
 
-        // Period Filter Chips
+        // Period & Auto-Animate / Heatmap Filter Chips
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
@@ -739,10 +834,26 @@ private fun RinkShotMapTab(
                         label = { Text(label) }
                     )
                 }
+                item {
+                    FilterChip(
+                        selected = autoAnimate,
+                        onClick = { autoAnimate = !autoAnimate },
+                        label = { Text(if (autoAnimate) "Auto-Animate" else "Static Map") }
+                    )
+                }
+                if (hasCageData) {
+                    item {
+                        FilterChip(
+                            selected = showCageHeatmap,
+                            onClick = { showCageHeatmap = !showCageHeatmap },
+                            label = { Text("Net Heatmap") }
+                        )
+                    }
+                }
             }
         }
 
-        // Team & Goals-Only Filter Chips
+        // Team & Shot-Outcome Filter Chips
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
@@ -766,17 +877,26 @@ private fun RinkShotMapTab(
                         label = { Text(game.awayTeamCode) }
                     )
                 }
-                item {
-                    FilterChip(
-                        selected = goalsOnly,
-                        onClick = { goalsOnly = !goalsOnly },
-                        label = { Text("Goals Only") }
-                    )
+                listOf(
+                    "ALL" to "All Shots",
+                    "ON_GOAL" to "On Goal",
+                    "GOALS" to "Goals",
+                    "POST" to "Post",
+                    "WIDE" to "Wide",
+                    "BLOCKED" to "Blocked"
+                ).forEach { (key, label) ->
+                    item {
+                        FilterChip(
+                            selected = outcomeFilter == key,
+                            onClick = { outcomeFilter = key },
+                            label = { Text(label) }
+                        )
+                    }
                 }
             }
         }
 
-        // Interactive IIHF Hockey Rink Card
+        // Main Interactive Rink + Smooth 3D Tilt-Down Morph to Goal-Cage Impact Stage
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
@@ -786,13 +906,182 @@ private fun RinkShotMapTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
-                    HockeyRinkCanvas(
-                        homeTeamCode = game.homeTeamCode,
-                        awayTeamCode = game.awayTeamCode,
-                        events = filteredEvents,
-                        selectedEventId = selectedEvent?.id,
-                        onSelectEvent = onSelectEvent
-                    )
+                    val morph = replayController.cageMorphProgress.value
+                    val showingCageImpact = selectedEvent?.goalCageTarget != null && morph > 0.5f
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (!showingCageImpact) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        // Smooth downward pitch tilt as camera transitions into front-facing goal net
+                                        rotationX = morph * 36f
+                                        alpha = (1f - morph * 1.4f).coerceIn(0f, 1f)
+                                        cameraDistance = 14f * density
+                                    }
+                            ) {
+                                HockeyRinkCanvas(
+                                    homeTeamCode = game.homeTeamCode,
+                                    awayTeamCode = game.awayTeamCode,
+                                    events = filteredEvents,
+                                    selectedEventId = selectedEvent?.id,
+                                    onSelectEvent = onSelectEvent,
+                                    rinkStandard = detail.rinkStandard,
+                                    cameraScale = replayController.cameraScale.value,
+                                    cameraFocusX = replayController.cameraFocusX.value,
+                                    cameraFocusY = replayController.cameraFocusY.value,
+                                    puckFlightProgress = replayController.puckFlightProgress.value,
+                                    impactPulse = replayController.impactPulse.value,
+                                    activeNhlReplay = activeNhlReplay,
+                                    activeNhlFrame = activeNhlFrame,
+                                    activeNhlTrail = activeNhlTrail
+                                )
+                            }
+                        } else {
+                            val cageAlpha = ((morph - 0.5f) * 2f).coerceIn(0f, 1f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        rotationX = -(1f - cageAlpha) * 28f
+                                        alpha = cageAlpha
+                                        cameraDistance = 14f * density
+                                    }
+                            ) {
+                                GoalCageImpactCanvas(
+                                    event = selectedEvent!!,
+                                    puckProgress = replayController.cagePuckProgress.value,
+                                    impactPulse = replayController.impactPulse.value
+                                )
+                            }
+                        }
+                    }
+
+                    // Compact Replay / Reset View Controls when zoomed or morphing
+                    if (selectedEvent != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    if (activeNhlReplay != null) {
+                                        replayController.nhlProgress = 0f
+                                        replayController.nhlReplayPlaying = true
+                                    } else {
+                                        replayController.triggerReplay()
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (selectedEvent.goalCageTarget != null) "Replay Shot → Net" else "Replay Shot",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+
+                            if (replayController.cameraScale.value > 1.05f || replayController.cageMorphProgress.value > 0.05f) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            replayController.resetToFullRink()
+                                            onSelectEvent(null)
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.ZoomOutMap, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Full Rink", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+
+                            if (isLoadingReplay) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                    }
+
+                    // NHL 60fps Animated Replay Playback & Passing Chain Controls
+                    if (activeNhlReplay != null) {
+                        Spacer(Modifier.height(8.dp))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            IconButton(
+                                onClick = { replayController.nhlReplayPlaying = !replayController.nhlReplayPlaying },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (replayController.nhlReplayPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = "Play/Pause Replay"
+                                )
+                            }
+                            Slider(
+                                value = replayController.nhlProgress,
+                                onValueChange = {
+                                    replayController.nhlReplayPlaying = false
+                                    replayController.nhlProgress = it
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            listOf(0.5f to "0.5×", 1f to "1×", 2f to "2×").forEach { (spd, lbl) ->
+                                FilterChip(
+                                    selected = replayController.nhlPlaybackSpeed == spd,
+                                    onClick = { replayController.nhlPlaybackSpeed = spd },
+                                    label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        if (activeNhlReplay.passingChain.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Reconstructed Passing Chain",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            activeNhlReplay.passingChain.forEach { link ->
+                                Text(
+                                    text = "• ${link.fromPlayer} → ${link.toPlayer} (${link.kind.label} • %.1fm in %.1fs)"
+                                        .format(link.distanceMeters, link.durationSeconds),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Optional Norwegian EHL Game-Wide 3x2 Goal-Cage Zone Heatmap Card
+        if (hasCageData && showCageHeatmap) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        GoalCageHeatmapCanvas(
+                            events = filteredEvents,
+                            selectedZoneLabel = cageZoneFilter,
+                            onSelectZone = { cageZoneFilter = it }
+                        )
+                    }
                 }
             }
         }
@@ -800,15 +1089,26 @@ private fun RinkShotMapTab(
         // Selected Shot / Goal Callout Card
         if (selectedEvent != null) {
             item {
-                SelectedShotCalloutCard(event = selectedEvent)
+                SelectedShotCalloutCard(
+                    event = selectedEvent,
+                    hasNhlReplay = activeNhlReplay != null,
+                    isLoadingReplay = isLoadingReplay,
+                    onRequestReplay = {
+                        if (!selectedEvent.trackingReplayUrl.isNullOrBlank() && activeNhlReplay == null) {
+                            onRequestGoalReplay(selectedEvent)
+                        } else {
+                            replayController.triggerReplay()
+                        }
+                    }
+                )
             }
         }
 
-        // Scoring Plays Quick List (tap to highlight on rink)
+        // Scoring Plays Quick List (tap to animate & locate on rink)
         if (goalEvents.isNotEmpty()) {
             item {
                 Text(
-                    text = "Goals (${goalEvents.size}) — tap to locate on rink",
+                    text = "Goals (${goalEvents.size}) — tap to animate & locate",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -824,8 +1124,14 @@ private fun RinkShotMapTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SelectedShotCalloutCard(event: PlayByPlayEvent) {
+private fun SelectedShotCalloutCard(
+    event: PlayByPlayEvent,
+    hasNhlReplay: Boolean = false,
+    isLoadingReplay: Boolean = false,
+    onRequestReplay: () -> Unit = {}
+) {
     val isDark = isSystemInDarkTheme()
     val teamAccent = if (event.isHomeTeam) {
         if (isDark) HomeRinkColorDark else HomeRinkColorLight
@@ -854,7 +1160,7 @@ private fun SelectedShotCalloutCard(event: PlayByPlayEvent) {
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (event.type == PlayEventType.GOAL) "GOAL • ${event.teamCode}" else "SHOT • ${event.teamCode}",
+                            text = "${event.effectiveOutcome.label.uppercase()} • ${event.teamCode}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -885,7 +1191,42 @@ private fun SelectedShotCalloutCard(event: PlayByPlayEvent) {
                 fontWeight = FontWeight.ExtraBold
             )
 
+            // Rich tracking metadata chips (xG, Speed, Screened, Lateral Pass, 12-player count, Goal-Cage Zone)
+            val badges = buildList {
+                event.expectedGoal?.let { add("xG %.2f".format(it)) }
+                event.shotSpeedKmh?.let { add("%.0f km/h".format(it)) }
+                event.goalCageTarget?.let { add("Net: ${it.zoneLabel}") }
+                if (event.fromLateralPass) add("Off Lateral Pass")
+                if (event.screeningPlayerCount > 0) add("Screened (${event.screeningPlayerCount})")
+                if (event.shotPlayerPositions.isNotEmpty()) add("${event.shotPlayerPositions.size} Players Tracked")
+                if (hasNhlReplay) add("10Hz Tracking Replay Active")
+            }
+            if (badges.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    badges.forEach { text ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
             if (event.assists.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Assists: ${event.assists.joinToString(", ")}",
                     style = MaterialTheme.typography.bodySmall,
@@ -899,6 +1240,49 @@ private fun SelectedShotCalloutCard(event: PlayByPlayEvent) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
+            }
+
+            // SHL On-Ice + / - Goal Rosters (pop / nep)
+            if (event.plusPlayersOnIce.isNotEmpty() || event.minusPlayersOnIce.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f))
+                Spacer(Modifier.height(6.dp))
+                if (event.plusPlayersOnIce.isNotEmpty()) {
+                    Text(
+                        text = "+ On Ice: " + event.plusPlayersOnIce.joinToString(", ") {
+                            val num = it.jerseyNumber?.let { n -> "#$n " }.orEmpty()
+                            "$num${it.fullName.substringAfterLast(' ')}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ZonePlayoffColor,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (event.minusPlayersOnIce.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "− On Ice: " + event.minusPlayersOnIce.joinToString(", ") {
+                            val num = it.jerseyNumber?.let { n -> "#$n " }.orEmpty()
+                            "$num${it.fullName.substringAfterLast(' ')}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ZoneRelegationColor,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            if (!event.trackingReplayUrl.isNullOrBlank() && !hasNhlReplay) {
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(
+                    onClick = onRequestReplay,
+                    enabled = !isLoadingReplay,
+                    colors = ButtonDefaults.filledTonalButtonColors()
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isLoadingReplay) "Loading 10Hz Replay..." else "Load 10Hz Animated Goal Replay")
+                }
             }
         }
     }

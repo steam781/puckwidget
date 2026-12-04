@@ -167,7 +167,7 @@ object GameInsightsGenerator {
         // Build informative post-game facts
         buildStreakFact(winnerName, winnerForm, isPostGameWinner = true)?.let { facts += it }
         buildStreakFact(loserName, loserForm, isPostGameWinner = false)?.let { facts += it }
-        buildRecentPointsFact(winnerName, winnerForm)?.let { facts += it }
+        buildRecentPointsFact(winnerName, winnerForm, game.leagueId.pointsSystem)?.let { facts += it }
         buildHomeAwayRecordFact(gamesUpToMatch, homeCode, homeName, isHome = true, venue = game.venueName)?.let { facts += it }
         buildHeadToHeadFact(gamesUpToMatch, homeCode, homeName, awayCode, awayName)?.let { facts += it }
         buildStandingsComparisonFact(homeName, homeStanding, awayName, awayStanding)?.let { facts += it }
@@ -237,18 +237,23 @@ object GameInsightsGenerator {
         return null
     }
 
-    private fun buildRecentPointsFact(teamName: String, form: TeamFormSummary): GameInsightFact? {
+    private fun buildRecentPointsFact(
+        teamName: String,
+        form: TeamFormSummary,
+        pointsSystem: com.puckwidget.app.domain.model.PointsSystem
+    ): GameInsightFact? {
         val entries = form.recentEntries
         if (entries.size < 3) return null
+        val regWinPts = if (pointsSystem == com.puckwidget.app.domain.model.PointsSystem.NHL_TWO_ONE_ZERO) 2 else 3
         val pts = entries.fold(0) { acc, entry ->
             acc + when (entry.outcome) {
-                FormOutcome.WIN -> 3
+                FormOutcome.WIN -> regWinPts
                 FormOutcome.OT_WIN -> 2
                 FormOutcome.OT_LOSS -> 1
                 FormOutcome.LOSS -> 0
             }
         }
-        val maxPts = entries.size * 3
+        val maxPts = entries.size * regWinPts
         val wins = entries.count { it.outcome.isWin }
         return GameInsightFact(
             category = InsightCategory.FORM,

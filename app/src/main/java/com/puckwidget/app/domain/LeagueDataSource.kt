@@ -6,19 +6,36 @@ import com.puckwidget.app.domain.model.LeagueId
 import com.puckwidget.app.domain.model.LiveGameUpdate
 import com.puckwidget.app.domain.model.SeasonSnapshot
 
+import com.puckwidget.app.domain.model.GoalTrackingReplay
+import com.puckwidget.app.domain.model.LeagueTrackingCapabilities
+import com.puckwidget.app.domain.model.PlayByPlayEvent
+
 /**
  * Pluggable data source contract for a hockey league.
  * Implement this interface and register it in [LeagueDataSourceRegistry] to support additional
- * leagues (e.g., HockeyAllsvenskan, SDHL, NHL, Liiga) without modifying UI or widget code.
+ * leagues (SHL, NHL, Liiga, EHL, etc.) cleanly.
  */
 interface LeagueDataSource {
     val leagueId: LeagueId
+
+    val capabilities: LeagueTrackingCapabilities
+        get() = LeagueTrackingCapabilities()
 
     suspend fun fetchSeasonSnapshot(): SeasonSnapshot
 
     suspend fun fetchLiveOverview(gameId: String): LiveGameUpdate?
 
     suspend fun fetchGameDetail(gameId: String, baseGame: HockeyGame): GameDetail?
+
+    /**
+     * Optionally lazy-fetches high-frequency (e.g. 10Hz) player+puck tracking replay & passing
+     * chains for a specific goal event (used by NHL sprites without bloating initial game load).
+     */
+    suspend fun fetchGoalReplay(
+        gameId: String,
+        event: PlayByPlayEvent,
+        baseGame: HockeyGame
+    ): GoalTrackingReplay? = null
 }
 
 class LeagueDataSourceRegistry(

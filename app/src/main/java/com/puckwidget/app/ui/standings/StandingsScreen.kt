@@ -62,7 +62,9 @@ fun StandingsScreen(
     officialStandings: List<StandingRow>,
     liveStandings: LiveStandingsResult,
     preferences: UserPreferences,
+    availableLeagues: List<com.puckwidget.app.domain.model.LeagueId>,
     isRefreshing: Boolean,
+    onSelectLeague: (com.puckwidget.app.domain.model.LeagueId) -> Unit,
     onRefresh: () -> Unit,
     onToggleFavoriteTeam: (String) -> Unit
 ) {
@@ -119,7 +121,7 @@ fun StandingsScreen(
                     }
                     Text(
                         text = if (showLiveMode && liveStandings.isLiveActive) {
-                            "Projected SHL table updated with ongoing live scores"
+                            "Projected ${preferences.selectedLeague.displayName} table updated with live scores"
                         } else {
                             "Tap any team to highlight it on your widgets"
                         },
@@ -134,6 +136,22 @@ fun StandingsScreen(
                 }
             }
         )
+
+        if (availableLeagues.size > 1) {
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(bottom = 4.dp)
+            ) {
+                items(availableLeagues) { league ->
+                    FilterChip(
+                        selected = league == preferences.selectedLeague,
+                        onClick = { onSelectLeague(league) },
+                        label = { Text(league.displayName, fontWeight = FontWeight.SemiBold) }
+                    )
+                }
+            }
+        }
 
         if (liveStandings.isLiveActive) {
             Row(
@@ -396,7 +414,7 @@ private fun ZoneLegendCard() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "SHL Qualification Zones",
+                text = "Playoff & Qualification Zones",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold
             )

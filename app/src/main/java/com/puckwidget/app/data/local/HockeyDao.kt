@@ -25,6 +25,9 @@ interface HockeyDao {
     @Query("SELECT * FROM games WHERE id = :gameId LIMIT 1")
     suspend fun getGameById(gameId: String): GameEntity?
 
+    @Query("SELECT * FROM games WHERE leagueCode = :leagueCode AND id = :gameId LIMIT 1")
+    suspend fun getGameByLeagueAndId(leagueCode: String, gameId: String): GameEntity?
+
     @Query("SELECT * FROM standings WHERE leagueCode = :leagueCode ORDER BY rank ASC")
     fun observeStandings(leagueCode: String): Flow<List<StandingEntity>>
 

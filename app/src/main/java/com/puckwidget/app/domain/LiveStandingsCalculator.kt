@@ -1,8 +1,10 @@
 package com.puckwidget.app.domain
 
-import com.puckwidget.app.data.remote.shl.ShlParser
 import com.puckwidget.app.domain.model.HockeyGame
+import com.puckwidget.app.domain.model.LeagueId
+import com.puckwidget.app.domain.model.PointsSystem
 import com.puckwidget.app.domain.model.StandingRow
+import com.puckwidget.app.domain.model.StandingZone
 
 data class LiveStandingRow(
     val row: StandingRow,
@@ -20,12 +22,9 @@ data class LiveStandingsResult(
 )
 
 /**
- * Computes an SHL Live Standings table during ongoing games using official 3-2-1-0 point rules:
- * - Regulation (periods 1-3): leading = +3 pts (W+1), tied = +1 pt each, trailing = +0 pts (L+1).
- * - Overtime / Shootout (period >= 4): tied = +1 pt each, leading = +2 pts (OTW+1), trailing = +1 pt (OTL+1).
- *
- * Includes double-count protection by comparing each club's official `gamesPlayed` against the
- * number of finished games in the schedule before applying a live delta.
+ * Computes a Live Standings table during ongoing games using each league's point rules:
+ * - SHL / Liiga / EHL (3-2-1-0): Reg lead = +3, tied = +1, OT lead = +2, OT trail = +1, Reg trail = 0.
+ * - NHL (2-2-1-0): Reg/OT lead = +2, tied/OT trail = +1, Reg trail = 0.
  */
 object LiveStandingsCalculator {
 
@@ -40,6 +39,32 @@ object LiveStandingsCalculator {
         val snippet: String
     )
 
+    fun classifyZone(leagueId: LeagueId, rank: Int, totalTeams: Int = 14): StandingZone =
+        when (leagueId) {
+            LeagueId.SHL -> when (rank) {
+                in 1..6 -> StandingZone.PLAYOFF_DIRECT
+                in 7..10 -> StandingZone.PLAY_IN
+                in 11..12 -> StandingZone.SAFE
+                else -> StandingZone.RELEGATION
+            }
+            LeagueId.NHL -> when {
+                rank <= 12 -> StandingZone.PLAYOFF_DIRECT
+                rank <= 16 -> StandingZone.PLAY_IN
+                else -> StandingZone.SAFE
+            }
+            LeagueId.LIIGA -> when (rank) {
+                in 1..4 -> StandingZone.PLAYOFF_DIRECT
+                in 5..12 -> StandingZone.PLAY_IN
+                in 13..15 -> StandingZone.SAFE
+                else -> StandingZone.RELEGATION
+            }
+            LeagueId.EHL -> when {
+                rank <= 8 -> StandingZone.PLAYOFF_DIRECT
+                rank < totalTeams -> StandingZone.SAFE
+                else -> StandingZone.RELEGATION
+            }
+        }
+
     fun compute(
         officialStandings: List<StandingRow>,
         games: List<HockeyGame>
@@ -48,6 +73,8 @@ object LiveStandingsCalculator {
             return LiveStandingsResult(emptyList(), isLiveActive = false, liveGamesCount = 0)
         }
 
+        val leagueId = officialStandings.first().leagueId
+        val pointsSystem = leagueId.pointsSystem
         val liveGames = games.filter {
             it.status.isLive && it.homeScore != null && it.awayScore != null
         }
@@ -88,13 +115,15 @@ object LiveStandingsCalculator {
                 myGoals = homeGoals,
                 oppGoals = awayGoals,
                 opponentCode = game.awayTeamCode,
-                isOtOrSo = isOtOrSo
+                isOtOrSo = isOtOrSo,
+                pointsSystem = pointsSystem
             )
             adjustments[game.awayTeamCode.uppercase()] = buildAdjustment(
                 myGoals = awayGoals,
                 oppGoals = homeGoals,
                 opponentCode = game.homeTeamCode,
-                isOtOrSo = isOtOrSo
+                isOtOrSo = isOtOrSo,
+                pointsSystem = pointsSystem
             )
         }
 
@@ -110,7 +139,6 @@ object LiveStandingsCalculator {
             val key = official.teamCode.uppercase()
             val adj = adjustments[key]
             val finishedCount = finishedCountByTeam[key]
-            // Avoid double-counting if the upstream standings table already includes this live game
             val alreadyCountedInApi = finishedCount != null && official.gamesPlayed > finishedCount
 
             if (adj != null && !alreadyCountedInApi) {
@@ -153,7 +181,6 @@ object LiveStandingsCalculator {
             }
         }
 
-        // Official SHL tiebreakers: Points -> Goal Diff -> Goals For -> Regulation Wins -> Team Name
         val sorted = updated.sortedWith(
             compareByDescending<WorkingRow> { it.row.points }
                 .thenByDescending { it.row.goalDiff }
@@ -162,11 +189,12 @@ object LiveStandingsCalculator {
                 .thenBy { it.row.teamName }
         )
 
+        val totalTeams = sorted.size
         val finalRows = sorted.mapIndexed { idx, working ->
             val liveRank = idx + 1
             val rankedRow = working.row.copy(
                 rank = liveRank,
-                zone = ShlParser.classifyShlZone(liveRank)
+                zone = classifyZone(leagueId, liveRank, totalTeams)
             )
             LiveStandingRow(
                 row = rankedRow,
@@ -189,14 +217,16 @@ object LiveStandingsCalculator {
         myGoals: Int,
         oppGoals: Int,
         opponentCode: String,
-        isOtOrSo: Boolean
+        isOtOrSo: Boolean,
+        pointsSystem: PointsSystem
     ): TeamLiveAdjustment {
         val snippet = "$myGoals–$oppGoals vs $opponentCode"
+        val regWinPts = if (pointsSystem == PointsSystem.NHL_TWO_ONE_ZERO) 2 else 3
         return when {
             myGoals > oppGoals && !isOtOrSo -> TeamLiveAdjustment(
                 goalsForDelta = myGoals,
                 goalsAgainstDelta = oppGoals,
-                pointsDelta = 3,
+                pointsDelta = regWinPts,
                 winsDelta = 1,
                 otWinsDelta = 0,
                 otLossesDelta = 0,

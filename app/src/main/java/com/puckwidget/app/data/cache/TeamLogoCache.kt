@@ -37,7 +37,7 @@ class TeamLogoCache(
     suspend fun prefetchLogos(teams: List<HockeyTeam>) = withContext(Dispatchers.IO) {
         for (team in teams) {
             val url = team.logoUrl?.takeIf { it.isNotBlank() } ?: continue
-            val target = fileFor(team.code)
+            val target = fileFor(team.code, team.leagueId.code)
             if (target.exists() && target.length() > 0L) continue
             runCatching {
                 val request = ImageRequest.Builder(context.applicationContext)
@@ -51,21 +51,38 @@ class TeamLogoCache(
                     FileOutputStream(target).use { out ->
                         bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
                     }
+                    // Also keep unprefixed fallback for default SHL widgets
+                    if (team.leagueId.code == "shl") {
+                        val legacy = fileFor(team.code, null)
+                        if (!legacy.exists()) {
+                            target.copyTo(legacy, overwrite = true)
+                        }
+                    }
                 }
             }
         }
     }
 
-    fun loadWidgetBitmap(teamCode: String): Bitmap? {
-        val file = fileFor(teamCode)
-        if (!file.exists() || file.length() == 0L) return null
+    fun loadWidgetBitmap(teamCode: String, leagueCode: String? = null): Bitmap? {
+        val primary = fileFor(teamCode, leagueCode)
+        val file = when {
+            primary.exists() && primary.length() > 0L -> primary
+            leagueCode != null -> fileFor(teamCode, null).takeIf { it.exists() && it.length() > 0L }
+            else -> logoDir.listFiles()?.firstOrNull {
+                it.name.endsWith("_${sanitize(teamCode)}.png") && it.length() > 0L
+            }
+        } ?: return null
         return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
     }
 
-    private fun fileFor(teamCode: String): File {
-        val safe = teamCode.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
-        return File(logoDir, "$safe.png")
+    private fun fileFor(teamCode: String, leagueCode: String?): File {
+        val safe = sanitize(teamCode)
+        val prefix = leagueCode?.let { "${sanitize(it)}_" }.orEmpty()
+        return File(logoDir, "$prefix$safe.png")
     }
+
+    private fun sanitize(value: String): String =
+        value.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
 
     companion object {
         private const val WIDGET_LOGO_PX = 96

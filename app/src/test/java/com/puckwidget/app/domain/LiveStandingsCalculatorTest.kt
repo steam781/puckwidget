@@ -188,4 +188,39 @@ class LiveStandingsCalculatorTest {
         assertEquals(StandingZone.PLAY_IN, t6.row.zone)
         assertEquals(-1, t6.rankDelta)
     }
+
+    @Test
+    fun compute_usesNhlTwoTwoOneZeroPointsSystemForNhlStandings() {
+        val official = listOf(
+            standing(rank = 1, code = "EDM", gp = 50, pts = 68, gf = 160, ga = 135).copy(leagueId = LeagueId.NHL),
+            standing(rank = 2, code = "TOR", gp = 50, pts = 67, gf = 155, ga = 138).copy(leagueId = LeagueId.NHL),
+            standing(rank = 3, code = "CAR", gp = 50, pts = 66, gf = 150, ga = 140).copy(leagueId = LeagueId.NHL),
+            standing(rank = 4, code = "NYR", gp = 50, pts = 66, gf = 148, ga = 141).copy(leagueId = LeagueId.NHL)
+        )
+        val games = listOf(
+            // TOR leads EDM in regulation -> TOR gets +2 (69), EDM gets +0 (68)
+            liveGame("nhl1", home = "TOR", away = "EDM", homeScore = 3, awayScore = 1, period = 2)
+                .copy(leagueId = LeagueId.NHL),
+            // CAR leads NYR in OT -> CAR gets +2 (68), NYR gets +1 (67)
+            liveGame("nhl2", home = "CAR", away = "NYR", homeScore = 4, awayScore = 3, period = 4)
+                .copy(leagueId = LeagueId.NHL)
+        )
+
+        val result = LiveStandingsCalculator.compute(official, games)
+        val byCode = result.rows.associateBy { it.row.teamCode }
+
+        assertEquals(69, byCode["TOR"]!!.row.points)
+        assertEquals(2, byCode["TOR"]!!.pointsDelta)
+        assertEquals(1, byCode["TOR"]!!.row.rank)
+
+        assertEquals(68, byCode["EDM"]!!.row.points)
+        assertEquals(0, byCode["EDM"]!!.pointsDelta)
+
+        assertEquals(68, byCode["CAR"]!!.row.points)
+        assertEquals(2, byCode["CAR"]!!.pointsDelta)
+
+        assertEquals(67, byCode["NYR"]!!.row.points)
+        assertEquals(1, byCode["NYR"]!!.pointsDelta)
+    }
 }
+

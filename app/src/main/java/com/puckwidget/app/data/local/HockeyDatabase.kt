@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.map
 
 @Database(
     entities = [TeamEntity::class, GameEntity::class, StandingEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class HockeyDatabase : RoomDatabase() {
@@ -36,6 +36,8 @@ interface HockeyLocalStore {
     suspend fun getTeams(leagueId: LeagueId): List<HockeyTeam>
     suspend fun getGames(leagueId: LeagueId): List<HockeyGame>
     suspend fun getGameById(gameId: String): HockeyGame?
+    suspend fun getGameByLeagueAndId(leagueId: LeagueId, gameId: String): HockeyGame? =
+        getGameById(gameId)
     suspend fun getStandings(leagueId: LeagueId): List<StandingRow>
     suspend fun getStandingForTeam(leagueId: LeagueId, teamCode: String): StandingRow?
     suspend fun replaceLeagueSnapshot(
@@ -67,6 +69,9 @@ class RoomHockeyLocalStore(
 
     override suspend fun getGameById(gameId: String): HockeyGame? =
         dao.getGameById(gameId)?.toDomain()
+
+    override suspend fun getGameByLeagueAndId(leagueId: LeagueId, gameId: String): HockeyGame? =
+        dao.getGameByLeagueAndId(leagueId.code, gameId)?.toDomain() ?: getGameById(gameId)
 
     override suspend fun getStandings(leagueId: LeagueId): List<StandingRow> =
         dao.getStandings(leagueId.code).map { it.toDomain() }

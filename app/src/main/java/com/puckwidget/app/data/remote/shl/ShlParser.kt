@@ -261,9 +261,11 @@ object ShlParser {
         )
 
         val mapped = rawEvents.mapIndexedNotNull { idx, dto ->
-            val eventType = when (dto.type.lowercase().trim()) {
+            val rawType = dto.type.lowercase().trim()
+            val eventType = when (rawType) {
                 "goal" -> PlayEventType.GOAL
                 "shot" -> PlayEventType.SHOT
+                "shootout-penalty-shot" -> if (dto.isGoal == true) PlayEventType.GOAL else PlayEventType.SHOT
                 "penalty" -> PlayEventType.PENALTY
                 "goalkeeper" -> PlayEventType.GOALKEEPER
                 "period" -> PlayEventType.PERIOD
@@ -298,6 +300,12 @@ object ShlParser {
                         .takeIf { it.isNotBlank() }
                 }
 
+            val shotOutcome = when (eventType) {
+                PlayEventType.GOAL -> com.puckwidget.app.domain.model.ShotOutcome.GOAL
+                PlayEventType.SHOT -> classifyShlShotOutcome(dto.goalSection)
+                else -> null
+            }
+
             val periodDisplayName = when (dto.period) {
                 4 -> "Overtime"
                 5 -> "Shootout"
@@ -308,6 +316,10 @@ object ShlParser {
                 PlayEventType.GOAL -> buildString {
                     val status = dto.goalStatus?.trim().orEmpty()
                     if (status.isNotBlank()) append(status)
+                    if (rawType == "shootout-penalty-shot") {
+                        if (isNotEmpty()) append(" • ")
+                        append("SO")
+                    }
                     if (dto.isEmptyNetGoal) {
                         if (isNotEmpty()) append(" • ")
                         append("EN")
@@ -315,6 +327,14 @@ object ShlParser {
                     if (dto.isPenaltyShot) {
                         if (isNotEmpty()) append(" • ")
                         append("PS")
+                    }
+                }.takeIf { it.isNotBlank() }
+                PlayEventType.SHOT -> buildString {
+                    if (rawType == "shootout-penalty-shot") append("SO")
+                    val outcomeLabel = shotOutcome?.takeIf { it != com.puckwidget.app.domain.model.ShotOutcome.UNKNOWN }?.label
+                    if (outcomeLabel != null) {
+                        if (isNotEmpty()) append(" • ")
+                        append(outcomeLabel)
                     }
                 }.takeIf { it.isNotBlank() }
                 PlayEventType.PENALTY -> listOfNotNull(
@@ -331,13 +351,35 @@ object ShlParser {
                     dto.started == true -> "Start of $periodDisplayName"
                     else -> periodDisplayName
                 }
-                else -> null
             }
 
             val clockText = dto.time.trim()
             val sortSeconds = when (eventType) {
                 PlayEventType.PERIOD -> if (dto.finished == true) Int.MAX_VALUE else -1
                 else -> parseClockSeconds(clockText)
+            }
+
+            val plusPlayers = dto.pop.mapNotNull { p ->
+                val name = listOf(p.firstName.trim(), p.familyName.trim())
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                    .takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                com.puckwidget.app.domain.model.OnIcePlayerRef(
+                    playerId = p.playerId,
+                    fullName = name,
+                    jerseyNumber = p.jerseyToday?.takeIf { it.isNotBlank() }
+                )
+            }
+            val minusPlayers = dto.nep.mapNotNull { p ->
+                val name = listOf(p.firstName.trim(), p.familyName.trim())
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                    .takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                com.puckwidget.app.domain.model.OnIcePlayerRef(
+                    playerId = p.playerId,
+                    fullName = name,
+                    jerseyNumber = p.jerseyToday?.takeIf { it.isNotBlank() }
+                )
             }
 
             val event = PlayByPlayEvent(
@@ -356,7 +398,12 @@ object ShlParser {
                 homeGoals = dto.homeGoals,
                 awayGoals = dto.awayGoals,
                 isEmptyNet = dto.isEmptyNetGoal,
-                isPenaltyShot = dto.isPenaltyShot
+                isPenaltyShot = dto.isPenaltyShot || rawType == "shootout-penalty-shot",
+                shotOutcome = shotOutcome,
+                goalSectionRaw = dto.goalSection,
+                plusPlayersOnIce = plusPlayers,
+                minusPlayersOnIce = minusPlayers,
+                shooterPlayerId = dto.player?.playerId?.takeIf { it.isNotBlank() }
             )
 
             SortableEvent(
@@ -381,6 +428,19 @@ object ShlParser {
             events = mapped,
             attendance = attendance
         )
+    }
+
+    /**
+     * Maps verified SHL StatNet goalSection codes to [ShotOutcome]:
+     * -3 = Blocked (SiBk), -1 = Post/Crossbar, 0 = Wide/Missed (SPG), >0 = Saved on Goal (SOG).
+     */
+    fun classifyShlShotOutcome(goalSection: Int?): com.puckwidget.app.domain.model.ShotOutcome = when {
+        goalSection == null -> com.puckwidget.app.domain.model.ShotOutcome.SAVED
+        goalSection == -3 -> com.puckwidget.app.domain.model.ShotOutcome.BLOCKED
+        goalSection == -1 -> com.puckwidget.app.domain.model.ShotOutcome.POST
+        goalSection == 0 || goalSection == -2 -> com.puckwidget.app.domain.model.ShotOutcome.WIDE
+        goalSection > 0 -> com.puckwidget.app.domain.model.ShotOutcome.SAVED
+        else -> com.puckwidget.app.domain.model.ShotOutcome.UNKNOWN
     }
 
     private fun parseClockSeconds(clock: String): Int {

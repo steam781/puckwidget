@@ -1,16 +1,54 @@
 package com.puckwidget.app.domain.model
 
+enum class RinkStandard {
+    IIHF, // 60m x 30m (2.0 : 1)
+    NHL   // 200ft x 85ft (~2.353 : 1)
+}
+
+enum class PointsSystem {
+    THREE_TWO_ONE_ZERO, // SHL, Liiga, EHL (3W / 2OTW / 1OTL / 0L)
+    NHL_TWO_ONE_ZERO    // NHL (2W / 2OTW / 1OTL / 0L)
+}
+
 enum class LeagueId(
     val code: String,
     val displayName: String,
     val fullName: String,
-    val country: String
+    val country: String,
+    val rinkStandard: RinkStandard,
+    val pointsSystem: PointsSystem
 ) {
     SHL(
         code = "shl",
         displayName = "SHL",
         fullName = "Svenska Hockeyligan",
-        country = "Sweden"
+        country = "Sweden",
+        rinkStandard = RinkStandard.IIHF,
+        pointsSystem = PointsSystem.THREE_TWO_ONE_ZERO
+    ),
+    NHL(
+        code = "nhl",
+        displayName = "NHL",
+        fullName = "National Hockey League",
+        country = "North America",
+        rinkStandard = RinkStandard.NHL,
+        pointsSystem = PointsSystem.NHL_TWO_ONE_ZERO
+    ),
+    LIIGA(
+        code = "liiga",
+        displayName = "Liiga",
+        fullName = "Liiga (Finland)",
+        country = "Finland",
+        rinkStandard = RinkStandard.IIHF,
+        pointsSystem = PointsSystem.THREE_TWO_ONE_ZERO
+    ),
+    EHL(
+        code = "ehl",
+        displayName = "EHL",
+        fullName = "EliteHockey Ligaen",
+        country = "Norway",
+        rinkStandard = RinkStandard.IIHF,
+        pointsSystem = PointsSystem.THREE_TWO_ONE_ZERO
     );
 
     companion object {
@@ -36,10 +74,10 @@ enum class GameStatus {
 }
 
 enum class StandingZone(val label: String) {
-    PLAYOFF_DIRECT("Quarterfinals (1–6)"),
-    PLAY_IN("Play-In (7–10)"),
-    SAFE("Safe (11–12)"),
-    RELEGATION("Relegation Play-Out (13–14)")
+    PLAYOFF_DIRECT("Direct Playoffs"),
+    PLAY_IN("Play-In / Wild Card"),
+    SAFE("Safe"),
+    RELEGATION("Relegation / Out")
 }
 
 data class HockeyTeam(
@@ -151,6 +189,93 @@ enum class PlayEventType {
     PERIOD
 }
 
+enum class ShotOutcome(val label: String) {
+    GOAL("Goal"),
+    SAVED("Saved"),
+    POST("Post / Bar"),
+    WIDE("Wide / Missed"),
+    BLOCKED("Blocked"),
+    UNKNOWN("Shot")
+}
+
+data class OnIcePlayerRef(
+    val playerId: String,
+    val fullName: String,
+    val jerseyNumber: String? = null
+)
+
+data class OnIcePlayerPosition(
+    val playerId: String,
+    val jerseyNumber: String? = null,
+    val fullName: String? = null,
+    val isHomeTeam: Boolean,
+    val isGoalie: Boolean = false,
+    val xFraction: Float,
+    val yFraction: Float
+)
+
+/**
+ * Verified 2D goal-cage target interval in normalized net coordinates:
+ * - On-net frame: horizontal in [-1f, 1f], vertical in [0f, 1f] (3x2 grid)
+ * - Off-target surround: wide-left [-2,-1], wide-right [1,2], over-crossbar vertical [1,2]
+ */
+data class GoalCageTarget(
+    val hMin: Float,
+    val hMax: Float,
+    val vMin: Float,
+    val vMax: Float,
+    val isOnNet: Boolean,
+    val zoneLabel: String
+) {
+    val centerH: Float get() = (hMin + hMax) / 2f
+    val centerV: Float get() = (vMin + vMax) / 2f
+}
+
+enum class PassLinkKind(val label: String) {
+    CLEAN_PASS("Pass"),
+    SHORT_HANDOFF("Handoff"),
+    DEFLECTION("Deflection / Tip"),
+    GOALIE_REBOUND("Goalie Rebound")
+}
+
+data class PassingLink(
+    val kind: PassLinkKind,
+    val fromPlayer: String,
+    val toPlayer: String,
+    val fromXFrac: Float,
+    val fromYFrac: Float,
+    val toXFrac: Float,
+    val toYFrac: Float,
+    val distanceMeters: Float,
+    val durationSeconds: Float
+)
+
+data class TrackingFrame(
+    val timestampDs: Int,
+    val puckXFrac: Float,
+    val puckYFrac: Float,
+    val players: List<OnIcePlayerPosition>
+)
+
+data class GoalTrackingReplay(
+    val eventId: String,
+    val frames: List<TrackingFrame>,
+    val passingChain: List<PassingLink>,
+    val goalLineCrossingYFrac: Float? = null,
+    val shooterId: String? = null,
+    val primaryAssistId: String? = null,
+    val secondaryAssistId: String? = null
+)
+
+data class LeagueTrackingCapabilities(
+    val supportsShotOutcomes: Boolean = false,
+    val supportsGoalCageHeatmap: Boolean = false,
+    val supportsShotMomentPositions: Boolean = false,
+    val supportsAnimatedGoalReplay: Boolean = false,
+    val supportsDerivedGoalPassing: Boolean = false,
+    val supportsOnIceGoalRosters: Boolean = false
+)
+
 data class PlayByPlayEvent(
     val id: String,
     val type: PlayEventType,
@@ -167,10 +292,36 @@ data class PlayByPlayEvent(
     val homeGoals: Int? = null,
     val awayGoals: Int? = null,
     val isEmptyNet: Boolean = false,
-    val isPenaltyShot: Boolean = false
+    val isPenaltyShot: Boolean = false,
+    val shotOutcome: ShotOutcome? = null,
+    val goalSectionRaw: Int? = null,
+    val expectedGoal: Float? = null,
+    val shotSpeedKmh: Float? = null,
+    val fromLateralPass: Boolean = false,
+    val screeningPlayerCount: Int = 0,
+    val goalCageTarget: GoalCageTarget? = null,
+    val plusPlayersOnIce: List<OnIcePlayerRef> = emptyList(),
+    val minusPlayersOnIce: List<OnIcePlayerRef> = emptyList(),
+    val shotPlayerPositions: List<OnIcePlayerPosition> = emptyList(),
+    val trackingReplayUrl: String? = null,
+    val shooterPlayerId: String? = null,
+    val primaryAssistPlayerId: String? = null,
+    val secondaryAssistPlayerId: String? = null,
+    val goaliePlayerId: String? = null,
+    val homeTeamDefendingSide: String? = null,
+    val normalizedXFrac: Float? = null,
+    val normalizedYFrac: Float? = null
 ) {
     val hasCoordinates: Boolean
-        get() = locationX != null && locationY != null
+        get() = (normalizedXFrac != null && normalizedYFrac != null) ||
+            (locationX != null && locationY != null)
+
+    val effectiveOutcome: ShotOutcome
+        get() = shotOutcome ?: when (type) {
+            PlayEventType.GOAL -> ShotOutcome.GOAL
+            PlayEventType.SHOT -> ShotOutcome.SAVED
+            else -> ShotOutcome.UNKNOWN
+        }
 
     fun periodLabel(): String = when (period) {
         1 -> "P1"
@@ -221,7 +372,9 @@ data class GameDetail(
     val attendance: Int? = null,
     val playByPlay: List<PlayByPlayEvent> = emptyList(),
     val goalieStats: List<GoalieGameStat> = emptyList(),
-    val afterGameSummary: AfterGameSummary? = null
+    val afterGameSummary: AfterGameSummary? = null,
+    val rinkStandard: RinkStandard = game.leagueId.rinkStandard,
+    val capabilities: LeagueTrackingCapabilities = LeagueTrackingCapabilities()
 )
 
 data class SeasonSnapshot(
