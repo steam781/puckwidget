@@ -38,6 +38,7 @@ class HockeySyncWorker(
             }
         }
 
+        runCatching { LiveShotSyncHelper.syncActiveShotWidgets(applicationContext) }
         WidgetUpdater.updateAllWidgets(applicationContext)
         mostUrgentDecision?.let {
             SyncScheduler.scheduleBasedOnDecision(applicationContext, it)

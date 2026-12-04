@@ -20,14 +20,15 @@ Tap any shot or goal dot on the rink (with `Auto-Animate` enabled, or press **�
 3. **Stage 3 — Goal-Cage Tilt & Morph** *(when verified 2D net-face coordinates exist, e.g. EHL)*: Tilts smoothly into a front-facing 1.5:1 hockey cage view showing the exact landing zone, off-target callout, and shot speed.
 Includes `Reset View`, `▶ Replay Shot`, and `Auto-Animate / Static Map` controls.
 
-### 6 Adaptive Multi-League Material You Home Screen Widgets (Jetpack Glance — `v2.2.0`)
+### 7 Adaptive Multi-League Material You Home Screen Widgets (Jetpack Glance — `v2.3.0`)
 Every widget adapts to Android 12+ **Material You Dynamic Color**, includes a one-tap refresh button, lets you **tap the league pill (`SHL/NHL/Liiga/EHL`) to switch leagues independently per widget**, deep-links straight into **Team Profiles** & league-scoped **Match Center** games, and scales dynamically as you resize it:
-1. **All-in-One Hockey Hub (`3×3` → `5×5`)**: Club banner with GF/GA splits & top Team Insight + 4 interactive tabs (**Overview / Games / Live / Clubs** across all your favorite teams in SHL, NHL, Liiga & EHL).
-2. **Favorite Team Spotlight (`2×1` → `4×4`)**: Pin any league + team; scrollable hub with **Club Stats & Insights** (`GF/G`, `GA/G`, Home/Away splits, top insight), Last 5 Form, **Upcoming Games**, **Recent Results**, and a **3-team Live Table slice** tapping straight to Team Profiles.
-3. **Live Standings Table (`2×2` → `5×5`)**: Real-time Live Table with `▲/▼` rank deltas, league-specific zone legends, per-widget league switcher, and tap-any-row Team Profile links.
-4. **Games & Live Scores (`2×2` → `5×5`)**: Per-widget league switcher; compact ticker scaling up to full match cards with arenas, rounds, live clocks, and league-scoped Match Center links.
-5. **Mini Score & Countdown Pill (`2×1` → `5×1`)**: Pin any club from SHL, NHL, Liiga, or EHL as a 1-row strip with live score/clock or countdown.
-6. **Playoff & Cutline Races (`3×2` → `5×4`)**: Multi-league cutlines across SHL (Top 6 & Play-Out), NHL (Top 16), Liiga (Top 4 & Top 12), and EHL (Top 8), with tap-to-Team-Profile rows.
+1. **Live Shot Tracker & Animated Rink (`2×2` → `5×5`)** *(NEW in `v2.3.0`)*: Animates shots zooming down regulation IIHF/NHL rinks directly on your home screen via a zero-CPU-loop `<ViewFlipper>`, plus **exact 2D Goal-Cage landing animations & zone heatmaps** whenever verified net coordinates are available (e.g., Norwegian EHL). Automatically updates as new shots happen (1–2 min WorkManager default + optional user-toggled **`● 20s` Live Fast Mode**), and scales from a compact `2×2` animated rink up to a `4×4`/`5×5` full match shot hub with `‹/›` shot replay, `Goals / All` filter, `▶/❚❚` static shot-map pause, SOG/outcome breakdown, and a tappable recent-shots ticker.
+2. **All-in-One Hockey Hub (`3×3` → `5×5`)**: Club banner with GF/GA splits & top Team Insight + 4 interactive tabs (**Overview / Games / Live / Clubs** across all your favorite teams in SHL, NHL, Liiga & EHL).
+3. **Favorite Team Spotlight (`2×1` → `4×4`)**: Pin any league + team; scrollable hub with **Club Stats & Insights** (`GF/G`, `GA/G`, Home/Away splits, top insight), Last 5 Form, **Upcoming Games**, **Recent Results**, and a **3-team Live Table slice** tapping straight to Team Profiles.
+4. **Live Standings Table (`2×2` → `5×5`)**: Real-time Live Table with `▲/▼` rank deltas, league-specific zone legends, per-widget league switcher, and tap-any-row Team Profile links.
+5. **Games & Live Scores (`2×2` → `5×5`)**: Per-widget league switcher; compact ticker scaling up to full match cards with arenas, rounds, live clocks, and league-scoped Match Center links.
+6. **Mini Score & Countdown Pill (`2×1` → `5×1`)**: Pin any club from SHL, NHL, Liiga, or EHL as a 1-row strip with live score/clock or countdown.
+7. **Playoff & Cutline Races (`3×2` → `5×4`)**: Multi-league cutlines across SHL (Top 6 & Play-Out), NHL (Top 16), Liiga (Top 4 & Top 12), and EHL (Top 8), with tap-to-Team-Profile rows.
 
 ### 4-Tab Team Profile, Lineups & Player Stats (`v2.1.0`)
 Tap any club row in **Standings** (or tap either team in the **Match Center** scoreboard header) to open its full **Team Profile**:

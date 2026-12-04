@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".HockeyApplication"
@@ -38,6 +41,14 @@
                     android:scheme="hockeywidgets"
                     android:host="tab" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="hockeywidgets"
+                    android:host="team" />
+            </intent-filter>
         </activity>
 
         <activity
@@ -48,6 +59,11 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".sync.LiveShotMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- 1. Games & Live Scores Widget -->
         <receiver
@@ -125,6 +141,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/cutline_widget_info" />
+        </receiver>
+
+        <!-- 7. Live Shot Tracker & Animated Rink Widget -->
+        <receiver
+            android:name=".widget.LiveShotWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_live_shot_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/live_shot_widget_info" />
         </receiver>
     </application>
 </manifest>

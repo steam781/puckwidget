@@ -2,6 +2,7 @@ package com.puckwidget.app
 
 import android.content.Context
 import com.puckwidget.app.data.HockeyRepository
+import com.puckwidget.app.data.cache.LiveShotCacheStore
 import com.puckwidget.app.data.cache.TeamLogoCache
 import com.puckwidget.app.data.cache.TrackingDiskCache
 import com.puckwidget.app.data.local.HockeyDatabase
@@ -31,6 +32,7 @@ class AppContainer(context: Context) {
     val preferencesRepository = UserPreferencesRepository(appContext)
     val teamLogoCache = TeamLogoCache(appContext, httpClient)
     val trackingDiskCache = TrackingDiskCache(appContext)
+    val liveShotCacheStore = LiveShotCacheStore(appContext)
 
     val dataSourceRegistry = LeagueDataSourceRegistry(
         sources = listOf(

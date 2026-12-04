@@ -121,6 +121,45 @@ class TeamSpotlightConfigActivity : ComponentActivity() {
                             }
                         } else {
                             LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                item(key = "__auto__") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                scope.launch {
+                                                    val container = applicationContext.appContainer
+                                                    container.preferencesRepository
+                                                        .setLeagueForWidget(appWidgetId, selectedLeague)
+                                                    container.preferencesRepository
+                                                        .clearSpotlightTeamForWidget(appWidgetId)
+                                                    WidgetUpdater.updateAllWidgets(applicationContext)
+                                                    val resultIntent = Intent().putExtra(
+                                                        AppWidgetManager.EXTRA_APPWIDGET_ID,
+                                                        appWidgetId
+                                                    )
+                                                    setResult(Activity.RESULT_OK, resultIntent)
+                                                    finish()
+                                                }
+                                            }
+                                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = "Auto (Favorite / Any Live Game)",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = "${selectedLeague.displayName} • Automatically tracks live & latest games",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                }
                                 items(teams, key = { it.code }) { team ->
                                     Row(
                                         modifier = Modifier

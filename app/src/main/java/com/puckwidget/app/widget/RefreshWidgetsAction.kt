@@ -43,6 +43,12 @@ class RefreshWidgetsAction : ActionCallback {
         } else if (anyFailure) {
             SyncScheduler.triggerImmediateSync(context)
         }
+        runCatching {
+            com.puckwidget.app.sync.LiveShotSyncHelper.syncActiveShotWidgets(
+                context = context,
+                forceRefreshFinished = false
+            )
+        }
         WidgetUpdater.updateAllWidgets(context)
     }
 }

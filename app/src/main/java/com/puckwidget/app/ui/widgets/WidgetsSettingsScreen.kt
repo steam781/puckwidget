@@ -75,6 +75,7 @@ import com.puckwidget.app.ui.theme.ZoneRelegationColor
 import com.puckwidget.app.widget.CutlineWidgetReceiver
 import com.puckwidget.app.widget.DashboardWidgetReceiver
 import com.puckwidget.app.widget.GamesWidgetReceiver
+import com.puckwidget.app.widget.LiveShotWidgetReceiver
 import com.puckwidget.app.widget.MiniScoreWidgetReceiver
 import com.puckwidget.app.widget.StandingsWidgetReceiver
 import com.puckwidget.app.widget.TeamSpotlightWidgetReceiver
@@ -144,7 +145,7 @@ fun WidgetsSettingsScreen(
         ) {
             item {
                 Text(
-                    text = "Home Screen Widgets (6 Adaptive Multi-League Widgets)",
+                    text = "Home Screen Widgets (7 Adaptive Multi-League Widgets)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -156,7 +157,26 @@ fun WidgetsSettingsScreen(
                 )
             }
 
-            // 1. All-in-One Hockey Hub Widget
+            // 1. Live Shot Tracker & Animated Rink Widget (NEW v2.3)
+            item {
+                WidgetShowcaseCard(
+                    title = "Live Shot Tracker & Animated Rink",
+                    sizeBadge = "2×2 → 5×5 • Animated Shots & Goal Cage",
+                    description = "Animates shots zooming down the ice right on your home screen as they happen—plus exact Goal-Cage landing views where available (EHL), optional 20s live fast-mode, interactive ‹/› shot replay, and a tappable shot ticker at larger sizes.",
+                    onAddClick = {
+                        if (!requestPinWidget(context, LiveShotWidgetReceiver::class.java)) {
+                            showManualPinHelp = "Live Shot Tracker & Animated Rink"
+                        }
+                    }
+                ) {
+                    LiveShotWidgetPreview(
+                        leagueBadge = preferences.selectedLeague.displayName,
+                        game = spotlightSelection?.featuredGame ?: sampleMatchday.games.firstOrNull()
+                    )
+                }
+            }
+
+            // 2. All-in-One Hockey Hub Widget
             item {
                 WidgetShowcaseCard(
                     title = "All-in-One Hockey Hub",
@@ -624,6 +644,131 @@ private fun WidgetShowcaseCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("Add to Home Screen")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveShotWidgetPreview(
+    leagueBadge: String,
+    game: HockeyGame?
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (game?.status?.isLive == true) LivePulseColor else MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (game?.status?.isLive == true) "$leagueBadge • LIVE" else leagueBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (game?.status?.isLive == true) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                val matchText = if (game != null) {
+                    val sc = if (game.homeScore != null && game.awayScore != null) {
+                        "${game.homeScore}–${game.awayScore}"
+                    } else {
+                        "vs"
+                    }
+                    "${game.homeTeamCode} $sc ${game.awayTeamCode}"
+                } else {
+                    "Live Rink • Goal Cage"
+                }
+                Text(
+                    text = matchText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "● 20s",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
+
+        // Stylized rink + goal-cage animation preview banner
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF132336))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "ZOOM → PUCK FLIGHT → IMPACT",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF38BDF8)
+                    )
+                    Text(
+                        text = "6-frame animated rink + Goal-Cage landing (EHL)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFCBD5E1)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFFACC15))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "GOAL",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF0F172A)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("‹", "14/28", "›", "All Shots", "❚❚").forEach { chip ->
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = chip,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

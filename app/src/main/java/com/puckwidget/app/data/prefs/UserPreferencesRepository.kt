@@ -5,15 +5,26 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.puckwidget.app.domain.ShotFilterMode
 import com.puckwidget.app.domain.model.LeagueId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.puckDataStore: DataStore<Preferences> by preferencesDataStore(name = "puckwidget_prefs")
+
+data class LiveShotWidgetState(
+    val filterMode: ShotFilterMode = ShotFilterMode.ALL,
+    val isPlaying: Boolean = true,
+    val selectedEventId: String? = null,
+    val lastSeenGameId: String? = null,
+    val lastSeenShotCount: Int = -1,
+    val liveFastModeEnabled: Boolean = false
+)
 
 data class UserPreferences(
     val selectedLeague: LeagueId = LeagueId.SHL,
@@ -48,6 +59,13 @@ interface PreferencesStore {
     suspend fun getLeagueForWidget(appWidgetId: Int): LeagueId?
     suspend fun setLeagueForWidget(appWidgetId: Int, leagueId: LeagueId)
     suspend fun getPinnedWidgetLeagues(): Set<LeagueId>
+    suspend fun getLiveShotWidgetState(appWidgetId: Int): LiveShotWidgetState = LiveShotWidgetState()
+    suspend fun updateLiveShotWidgetState(
+        appWidgetId: Int,
+        transform: (LiveShotWidgetState) -> LiveShotWidgetState
+    ) {}
+    suspend fun anyLiveShotFastModeEnabled(): Boolean = false
+    suspend fun disableAllLiveShotFastMode() {}
     suspend fun clearWidgetPrefs(appWidgetId: Int)
 }
 
@@ -69,7 +87,14 @@ class UserPreferencesRepository(
         fun dashboardWidgetTab(widgetId: Int) = stringPreferencesKey("dashboard_tab_$widgetId")
         fun cutlineWidgetMode(widgetId: Int) = stringPreferencesKey("cutline_mode_$widgetId")
         fun widgetLeague(widgetId: Int) = stringPreferencesKey("widget_league_$widgetId")
+        fun liveShotFilter(widgetId: Int) = stringPreferencesKey("live_shot_filter_$widgetId")
+        fun liveShotPlaying(widgetId: Int) = booleanPreferencesKey("live_shot_playing_$widgetId")
+        fun liveShotEventId(widgetId: Int) = stringPreferencesKey("live_shot_event_$widgetId")
+        fun liveShotGameId(widgetId: Int) = stringPreferencesKey("live_shot_game_$widgetId")
+        fun liveShotCount(widgetId: Int) = intPreferencesKey("live_shot_count_$widgetId")
+        fun liveShotFastMode(widgetId: Int) = booleanPreferencesKey("live_shot_fast_$widgetId")
         const val WIDGET_LEAGUE_PREFIX = "widget_league_"
+        const val LIVE_SHOT_FAST_PREFIX = "live_shot_fast_"
     }
 
     override val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -197,12 +222,77 @@ class UserPreferencesRepository(
         }.toSet()
     }
 
+    override suspend fun getLiveShotWidgetState(appWidgetId: Int): LiveShotWidgetState {
+        val prefs = dataStore.data.first()
+        return LiveShotWidgetState(
+            filterMode = ShotFilterMode.fromCode(prefs[Keys.liveShotFilter(appWidgetId)]),
+            isPlaying = prefs[Keys.liveShotPlaying(appWidgetId)] ?: true,
+            selectedEventId = prefs[Keys.liveShotEventId(appWidgetId)]?.takeIf { it.isNotBlank() },
+            lastSeenGameId = prefs[Keys.liveShotGameId(appWidgetId)]?.takeIf { it.isNotBlank() },
+            lastSeenShotCount = prefs[Keys.liveShotCount(appWidgetId)] ?: -1,
+            liveFastModeEnabled = prefs[Keys.liveShotFastMode(appWidgetId)] ?: false
+        )
+    }
+
+    override suspend fun updateLiveShotWidgetState(
+        appWidgetId: Int,
+        transform: (LiveShotWidgetState) -> LiveShotWidgetState
+    ) {
+        dataStore.edit { prefs ->
+            val current = LiveShotWidgetState(
+                filterMode = ShotFilterMode.fromCode(prefs[Keys.liveShotFilter(appWidgetId)]),
+                isPlaying = prefs[Keys.liveShotPlaying(appWidgetId)] ?: true,
+                selectedEventId = prefs[Keys.liveShotEventId(appWidgetId)]?.takeIf { it.isNotBlank() },
+                lastSeenGameId = prefs[Keys.liveShotGameId(appWidgetId)]?.takeIf { it.isNotBlank() },
+                lastSeenShotCount = prefs[Keys.liveShotCount(appWidgetId)] ?: -1,
+                liveFastModeEnabled = prefs[Keys.liveShotFastMode(appWidgetId)] ?: false
+            )
+            val updated = transform(current)
+            prefs[Keys.liveShotFilter(appWidgetId)] = updated.filterMode.code
+            prefs[Keys.liveShotPlaying(appWidgetId)] = updated.isPlaying
+            if (updated.selectedEventId.isNullOrBlank()) {
+                prefs.remove(Keys.liveShotEventId(appWidgetId))
+            } else {
+                prefs[Keys.liveShotEventId(appWidgetId)] = updated.selectedEventId
+            }
+            if (updated.lastSeenGameId.isNullOrBlank()) {
+                prefs.remove(Keys.liveShotGameId(appWidgetId))
+            } else {
+                prefs[Keys.liveShotGameId(appWidgetId)] = updated.lastSeenGameId
+            }
+            prefs[Keys.liveShotCount(appWidgetId)] = updated.lastSeenShotCount
+            prefs[Keys.liveShotFastMode(appWidgetId)] = updated.liveFastModeEnabled
+        }
+    }
+
+    override suspend fun anyLiveShotFastModeEnabled(): Boolean {
+        val prefs = dataStore.data.first()
+        return prefs.asMap().entries.any { (key, value) ->
+            key.name.startsWith(Keys.LIVE_SHOT_FAST_PREFIX) && value == true
+        }
+    }
+
+    override suspend fun disableAllLiveShotFastMode() {
+        dataStore.edit { prefs ->
+            val keysToDisable = prefs.asMap().keys.filter { it.name.startsWith(Keys.LIVE_SHOT_FAST_PREFIX) }
+            for (k in keysToDisable) {
+                prefs.remove(k)
+            }
+        }
+    }
+
     override suspend fun clearWidgetPrefs(appWidgetId: Int) {
         dataStore.edit { prefs ->
             prefs.remove(Keys.spotlightWidgetTeam(appWidgetId))
             prefs.remove(Keys.dashboardWidgetTab(appWidgetId))
             prefs.remove(Keys.cutlineWidgetMode(appWidgetId))
             prefs.remove(Keys.widgetLeague(appWidgetId))
+            prefs.remove(Keys.liveShotFilter(appWidgetId))
+            prefs.remove(Keys.liveShotPlaying(appWidgetId))
+            prefs.remove(Keys.liveShotEventId(appWidgetId))
+            prefs.remove(Keys.liveShotGameId(appWidgetId))
+            prefs.remove(Keys.liveShotCount(appWidgetId))
+            prefs.remove(Keys.liveShotFastMode(appWidgetId))
         }
     }
 }

@@ -13,4 +13,6 @@
     <string name="widget_mini_score_description">Compact 1-row home screen pill with live score, clock, or next puck-drop countdown.</string>
     <string name="widget_cutline_name">Playoff &amp; Relegation Cutlines</string>
     <string name="widget_cutline_description">Live race around the SHL Top-6, Play-In (7–10), and Relegation (13–14) cutlines.</string>
+    <string name="widget_live_shot_name">Live Shot Tracker &amp; Animated Rink</string>
+    <string name="widget_live_shot_description">Adaptive 2×2 to 5×5 animated rink showing live shots, goal-cage landings (when available), shot stats, and interactive replay controls.</string>
 </resources>

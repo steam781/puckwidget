@@ -12,5 +12,6 @@ object WidgetUpdater {
         runCatching { DashboardWidget().updateAll(appContext) }
         runCatching { MiniScoreWidget().updateAll(appContext) }
         runCatching { CutlineWidget().updateAll(appContext) }
+        runCatching { LiveShotWidget().updateAll(appContext) }
     }
 }
