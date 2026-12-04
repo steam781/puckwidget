@@ -112,4 +112,24 @@ class TeamFormCalculatorTest {
         assertEquals(40, groups.tenthPlacePoints)
         assertEquals(36, groups.twelfthPlacePoints)
     }
+
+    @Test
+    fun extractCutlineGroups_adaptsToNhlLiigaAndEhlCutlines() {
+        val nhlRows = (1..32).map { liveRow(it, 110 - it * 2) }
+        val nhl = TeamFormCalculator.extractCutlineGroups(nhlRows, LeagueId.NHL)
+        assertEquals((13..20).toList(), nhl.playoffBubble.map { it.row.rank })
+        assertEquals(16, nhl.primaryCutlineRank)
+
+        val liigaRows = (1..16).map { liveRow(it, 80 - it * 2) }
+        val liiga = TeamFormCalculator.extractCutlineGroups(liigaRows, LeagueId.LIIGA)
+        assertEquals((3..8).toList(), liiga.playoffBubble.map { it.row.rank })
+        assertEquals(4, liiga.primaryCutlineRank)
+        assertEquals(12, liiga.secondaryCutlineRank)
+
+        val ehlRows = (1..9).map { liveRow(it, 50 - it * 2) }
+        val ehl = TeamFormCalculator.extractCutlineGroups(ehlRows, LeagueId.EHL)
+        assertEquals((5..9).toList(), ehl.playoffBubble.map { it.row.rank })
+        assertEquals(8, ehl.primaryCutlineRank)
+    }
 }
+

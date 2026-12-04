@@ -178,6 +178,32 @@ fun HockeyApp(
             }
 
             composable(
+                route = "game/{leagueCode}/{gameId}",
+                arguments = listOf(
+                    navArgument("leagueCode") { type = NavType.StringType },
+                    navArgument("gameId") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val leagueId = com.puckwidget.app.domain.model.LeagueId.fromCode(
+                    entry.arguments?.getString("leagueCode")
+                )
+                val gameId = entry.arguments?.getString("gameId").orEmpty()
+                LaunchedEffect(leagueId, gameId) {
+                    if (gameId.isNotBlank()) {
+                        viewModel.loadGameDetail(gameId, leagueId)
+                    }
+                }
+                GameDetailScreen(
+                    state = gameDetailState,
+                    onRequestGoalReplay = viewModel::loadGoalReplay,
+                    onTeamClick = { teamLeague, teamCode ->
+                        navController.navigate("team/${teamLeague.code}/$teamCode")
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(
                 route = "team/{leagueCode}/{teamCode}",
                 arguments = listOf(
                     navArgument("leagueCode") { type = NavType.StringType },

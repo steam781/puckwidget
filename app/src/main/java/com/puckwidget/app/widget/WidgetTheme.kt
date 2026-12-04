@@ -37,6 +37,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.puckwidget.app.R
+import com.puckwidget.app.appContainer
 import com.puckwidget.app.domain.FormOutcome
 import com.puckwidget.app.domain.model.StandingZone
 import com.puckwidget.app.ui.MainActivity
@@ -127,16 +128,68 @@ fun openAppTabAction(context: Context, tab: String): Action {
     return actionStartActivity(intent)
 }
 
-fun openGameDetailAction(context: Context, gameId: String): Action {
+fun openGameDetailAction(
+    context: Context,
+    gameId: String,
+    leagueId: com.puckwidget.app.domain.model.LeagueId? = null
+): Action {
+    val uriString = if (leagueId != null) {
+        "hockeywidgets://game/${leagueId.code}/$gameId"
+    } else {
+        "hockeywidgets://game/$gameId"
+    }
     val intent = Intent(
         Intent.ACTION_VIEW,
-        Uri.parse("hockeywidgets://game/$gameId"),
+        Uri.parse(uriString),
         context,
         MainActivity::class.java
     ).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
     return actionStartActivity(intent)
+}
+
+fun openTeamProfileAction(
+    context: Context,
+    leagueId: com.puckwidget.app.domain.model.LeagueId,
+    teamCode: String
+): Action {
+    val intent = Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("hockeywidgets://team/${leagueId.code}/$teamCode"),
+        context,
+        MainActivity::class.java
+    ).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    return actionStartActivity(intent)
+}
+
+class CycleWidgetLeagueAction : androidx.glance.appwidget.action.ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: androidx.glance.GlanceId,
+        parameters: androidx.glance.action.ActionParameters
+    ) {
+        val container = context.appContainer
+        val appWidgetId = androidx.glance.appwidget.GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+        val prefs = container.preferencesRepository.getPreferences()
+        val current = container.preferencesRepository.getLeagueForWidget(appWidgetId) ?: prefs.selectedLeague
+        val leagues = container.repository.availableLeagues()
+        val next = if (leagues.isNotEmpty()) {
+            leagues[(leagues.indexOf(current) + 1) % leagues.size]
+        } else {
+            current
+        }
+        container.preferencesRepository.setLeagueForWidget(appWidgetId, next)
+        if (container.repository.getGamesSnapshot(next).isEmpty()) {
+            val res = container.repository.syncLeague(next)
+            if (res is com.puckwidget.app.data.SyncResult.Success) {
+                container.teamLogoCache.prefetchLogos(res.teams)
+            }
+        }
+        WidgetUpdater.updateAllWidgets(context)
+    }
 }
 
 fun zoneColorProvider(zone: StandingZone): ColorProvider = when (zone) {
@@ -163,34 +216,40 @@ fun WidgetHeader(
     updatedText: String,
     hasLive: Boolean,
     onTitleClick: Action,
-    compact: Boolean = false
+    compact: Boolean = false,
+    allowLeagueSwitch: Boolean = true
 ) {
     Row(
         modifier = GlanceModifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val badgeModifier = GlanceModifier
+            .background(if (hasLive) LiveBadgeColorProvider else GlanceTheme.colors.primaryContainer)
+            .cornerRadius(8.dp)
+            .padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 2.dp)
+            .let { mod ->
+                if (allowLeagueSwitch) mod.clickable(actionRunCallback<CycleWidgetLeagueAction>())
+                else mod.clickable(onTitleClick)
+            }
+        Box(
+            modifier = badgeModifier,
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (hasLive && !compact) "$leagueBadge • LIVE" else leagueBadge,
+                style = TextStyle(
+                    color = if (hasLive) OnLiveBadgeColorProvider else GlanceTheme.colors.onPrimaryContainer,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 1
+            )
+        }
+        Spacer(GlanceModifier.width(6.dp))
         Row(
             modifier = GlanceModifier.defaultWeight().clickable(onTitleClick),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = GlanceModifier
-                    .background(if (hasLive) LiveBadgeColorProvider else GlanceTheme.colors.primaryContainer)
-                    .cornerRadius(8.dp)
-                    .padding(horizontal = if (compact) 5.dp else 6.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (hasLive && !compact) "$leagueBadge • LIVE" else leagueBadge,
-                    style = TextStyle(
-                        color = if (hasLive) OnLiveBadgeColorProvider else GlanceTheme.colors.onPrimaryContainer,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    maxLines = 1
-                )
-            }
-            Spacer(GlanceModifier.width(6.dp))
             Text(
                 text = title,
                 style = TextStyle(

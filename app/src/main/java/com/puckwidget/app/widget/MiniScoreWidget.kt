@@ -69,8 +69,9 @@ class MiniScoreWidget : GlanceAppWidget() {
         val container = context.appContainer
         val prefs = container.preferencesRepository.getPreferences()
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
-        val games = container.repository.getGamesSnapshot(prefs.selectedLeague)
-        val officialStandings = container.repository.getStandingsSnapshot(prefs.selectedLeague)
+        val widgetLeague = container.preferencesRepository.getLeagueForWidget(appWidgetId) ?: prefs.selectedLeague
+        val games = container.repository.getGamesSnapshot(widgetLeague)
+        val officialStandings = container.repository.getStandingsSnapshot(widgetLeague)
         val liveStandings = LiveStandingsCalculator.compute(officialStandings, games)
         val nowMs = System.currentTimeMillis()
 
@@ -80,7 +81,7 @@ class MiniScoreWidget : GlanceAppWidget() {
                 games.any { it.involvesTeam(configuredTeam) }
             )
         val teamCode = (if (configuredBelongsToLeague) configuredTeam else null)
-            ?: prefs.favoriteTeamCode
+            ?: prefs.favoriteTeamFor(widgetLeague)
             ?: liveStandings.rows.firstOrNull()?.row?.teamCode
 
         val game = if (teamCode != null) {
@@ -95,8 +96,8 @@ class MiniScoreWidget : GlanceAppWidget() {
         val awayStanding = game?.let { g ->
             liveStandings.rows.firstOrNull { it.row.teamCode.equals(g.awayTeamCode, ignoreCase = true) }
         }
-        val homeLogo = game?.let { container.teamLogoCache.loadWidgetBitmap(it.homeTeamCode) }
-        val awayLogo = game?.let { container.teamLogoCache.loadWidgetBitmap(it.awayTeamCode) }
+        val homeLogo = game?.let { container.teamLogoCache.loadWidgetBitmap(it.homeTeamCode, widgetLeague.code) }
+        val awayLogo = game?.let { container.teamLogoCache.loadWidgetBitmap(it.awayTeamCode, widgetLeague.code) }
 
         provideContent {
             PuckGlanceTheme {
@@ -104,6 +105,7 @@ class MiniScoreWidget : GlanceAppWidget() {
                 MiniScoreContent(
                     context = context,
                     sizeClass = sizeClass,
+                    leagueBadge = widgetLeague.displayName,
                     game = game,
                     homeStanding = homeStanding,
                     awayStanding = awayStanding,
@@ -120,6 +122,7 @@ class MiniScoreWidget : GlanceAppWidget() {
 private fun MiniScoreContent(
     context: Context,
     sizeClass: WidgetSizeClass,
+    leagueBadge: String,
     game: HockeyGame?,
     homeStanding: LiveStandingRow?,
     awayStanding: LiveStandingRow?,
@@ -128,7 +131,7 @@ private fun MiniScoreContent(
     nowMs: Long
 ) {
     val clickAction = if (game != null) {
-        openGameDetailAction(context, game.id)
+        openGameDetailAction(context, game.id, game.leagueId)
     } else {
         openAppTabAction(context, "games")
     }
@@ -145,7 +148,7 @@ private fun MiniScoreContent(
         if (game == null) {
             Box(modifier = GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Tap to load SHL scores",
+                    text = "Tap to load $leagueBadge scores",
                     style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
                     maxLines = 1
                 )

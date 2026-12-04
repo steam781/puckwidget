@@ -16,14 +16,32 @@ class RefreshWidgetsAction : ActionCallback {
     ) {
         val container = context.appContainer
         val prefs = container.preferencesRepository.getPreferences()
-        when (val result = container.repository.syncLeague(prefs.selectedLeague)) {
-            is SyncResult.Success -> {
-                container.teamLogoCache.prefetchLogos(result.teams)
-                SyncScheduler.scheduleBasedOnDecision(context, result.refreshDecision)
+        val leaguesToSync = buildSet {
+            add(prefs.selectedLeague)
+            addAll(prefs.favoriteTeamsByLeague.keys)
+            addAll(container.preferencesRepository.getPinnedWidgetLeagues())
+        }
+
+        var mostUrgentDecision: com.puckwidget.app.sync.RefreshDecision? = null
+        var anyFailure = false
+        for (league in leaguesToSync) {
+            when (val result = container.repository.syncLeague(league)) {
+                is SyncResult.Success -> {
+                    container.teamLogoCache.prefetchLogos(result.teams)
+                    if (mostUrgentDecision == null ||
+                        result.refreshDecision.nextDelayMinutes < mostUrgentDecision.nextDelayMinutes
+                    ) {
+                        mostUrgentDecision = result.refreshDecision
+                    }
+                }
+                is SyncResult.Failure -> anyFailure = true
             }
-            is SyncResult.Failure -> {
-                SyncScheduler.triggerImmediateSync(context)
-            }
+        }
+        val decision = mostUrgentDecision
+        if (decision != null) {
+            SyncScheduler.scheduleBasedOnDecision(context, decision)
+        } else if (anyFailure) {
+            SyncScheduler.triggerImmediateSync(context)
         }
         WidgetUpdater.updateAllWidgets(context)
     }

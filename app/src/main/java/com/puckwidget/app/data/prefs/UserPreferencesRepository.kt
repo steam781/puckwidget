@@ -45,6 +45,9 @@ interface PreferencesStore {
     suspend fun setDashboardTabForWidget(appWidgetId: Int, tab: String)
     suspend fun getCutlineModeForWidget(appWidgetId: Int): String
     suspend fun setCutlineModeForWidget(appWidgetId: Int, mode: String)
+    suspend fun getLeagueForWidget(appWidgetId: Int): LeagueId?
+    suspend fun setLeagueForWidget(appWidgetId: Int, leagueId: LeagueId)
+    suspend fun getPinnedWidgetLeagues(): Set<LeagueId>
     suspend fun clearWidgetPrefs(appWidgetId: Int)
 }
 
@@ -65,6 +68,8 @@ class UserPreferencesRepository(
         fun spotlightWidgetTeam(widgetId: Int) = stringPreferencesKey("spotlight_team_$widgetId")
         fun dashboardWidgetTab(widgetId: Int) = stringPreferencesKey("dashboard_tab_$widgetId")
         fun cutlineWidgetMode(widgetId: Int) = stringPreferencesKey("cutline_mode_$widgetId")
+        fun widgetLeague(widgetId: Int) = stringPreferencesKey("widget_league_$widgetId")
+        const val WIDGET_LEAGUE_PREFIX = "widget_league_"
     }
 
     override val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -169,11 +174,35 @@ class UserPreferencesRepository(
         }
     }
 
+    override suspend fun getLeagueForWidget(appWidgetId: Int): LeagueId? {
+        val prefs = dataStore.data.first()
+        val raw = prefs[Keys.widgetLeague(appWidgetId)]?.takeIf { it.isNotBlank() } ?: return null
+        return LeagueId.fromCode(raw)
+    }
+
+    override suspend fun setLeagueForWidget(appWidgetId: Int, leagueId: LeagueId) {
+        dataStore.edit { prefs ->
+            prefs[Keys.widgetLeague(appWidgetId)] = leagueId.code
+        }
+    }
+
+    override suspend fun getPinnedWidgetLeagues(): Set<LeagueId> {
+        val prefs = dataStore.data.first()
+        return prefs.asMap().entries.mapNotNull { (key, value) ->
+            if (key.name.startsWith(Keys.WIDGET_LEAGUE_PREFIX) && value is String && value.isNotBlank()) {
+                LeagueId.fromCode(value)
+            } else {
+                null
+            }
+        }.toSet()
+    }
+
     override suspend fun clearWidgetPrefs(appWidgetId: Int) {
         dataStore.edit { prefs ->
             prefs.remove(Keys.spotlightWidgetTeam(appWidgetId))
             prefs.remove(Keys.dashboardWidgetTab(appWidgetId))
             prefs.remove(Keys.cutlineWidgetMode(appWidgetId))
+            prefs.remove(Keys.widgetLeague(appWidgetId))
         }
     }
 }

@@ -15,18 +15,40 @@ class HockeySyncWorker(
     override suspend fun doWork(): Result {
         val container = applicationContext.appContainer
         val prefs = container.preferencesRepository.getPreferences()
+        val leaguesToSync = buildSet {
+            add(prefs.selectedLeague)
+            addAll(prefs.favoriteTeamsByLeague.keys)
+            addAll(container.preferencesRepository.getPinnedWidgetLeagues())
+        }
 
-        return when (val result = container.repository.syncLeague(prefs.selectedLeague)) {
-            is SyncResult.Success -> {
-                container.teamLogoCache.prefetchLogos(result.teams)
-                WidgetUpdater.updateAllWidgets(applicationContext)
-                SyncScheduler.scheduleBasedOnDecision(applicationContext, result.refreshDecision)
-                Result.success()
+        var anySuccess = false
+        var mostUrgentDecision: RefreshDecision? = null
+        for (league in leaguesToSync) {
+            when (val result = container.repository.syncLeague(league)) {
+                is SyncResult.Success -> {
+                    anySuccess = true
+                    container.teamLogoCache.prefetchLogos(result.teams)
+                    if (mostUrgentDecision == null ||
+                        result.refreshDecision.nextDelayMinutes < mostUrgentDecision.nextDelayMinutes
+                    ) {
+                        mostUrgentDecision = result.refreshDecision
+                    }
+                }
+                is SyncResult.Failure -> Unit
             }
-            is SyncResult.Failure -> {
-                WidgetUpdater.updateAllWidgets(applicationContext)
-                if (runAttemptCount < 2) Result.retry() else Result.failure()
-            }
+        }
+
+        WidgetUpdater.updateAllWidgets(applicationContext)
+        mostUrgentDecision?.let {
+            SyncScheduler.scheduleBasedOnDecision(applicationContext, it)
+        }
+
+        return if (anySuccess) {
+            Result.success()
+        } else if (runAttemptCount < 2) {
+            Result.retry()
+        } else {
+            Result.failure()
         }
     }
 }

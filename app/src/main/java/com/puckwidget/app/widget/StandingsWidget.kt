@@ -63,14 +63,22 @@ class StandingsWidget : GlanceAppWidget() {
         setOf(COMPACT_SIZE, STANDARD_SIZE, WIDE_TALL_SIZE)
     )
 
+    override suspend fun onDelete(context: Context, glanceId: GlanceId) {
+        super.onDelete(context, glanceId)
+        val appWidgetId = androidx.glance.appwidget.GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+        context.appContainer.preferencesRepository.clearWidgetPrefs(appWidgetId)
+    }
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = context.appContainer
         val prefs = container.preferencesRepository.getPreferences()
-        val officialStandings = container.repository.getStandingsSnapshot(prefs.selectedLeague)
-        val games = container.repository.getGamesSnapshot(prefs.selectedLeague)
+        val appWidgetId = androidx.glance.appwidget.GlanceAppWidgetManager(context).getAppWidgetId(id)
+        val widgetLeague = container.preferencesRepository.getLeagueForWidget(appWidgetId) ?: prefs.selectedLeague
+        val officialStandings = container.repository.getStandingsSnapshot(widgetLeague)
+        val games = container.repository.getGamesSnapshot(widgetLeague)
         val liveResult = LiveStandingsCalculator.compute(officialStandings, games)
         val logos = liveResult.rows.associate { item ->
-            item.row.teamCode to container.teamLogoCache.loadWidgetBitmap(item.row.teamCode)
+            item.row.teamCode to container.teamLogoCache.loadWidgetBitmap(item.row.teamCode, widgetLeague.code)
         }
 
         provideContent {
@@ -79,9 +87,9 @@ class StandingsWidget : GlanceAppWidget() {
                 StandingsWidgetContent(
                     context = context,
                     sizeClass = sizeClass,
-                    leagueBadge = prefs.selectedLeague.displayName,
+                    leagueId = widgetLeague,
                     liveResult = liveResult,
-                    favoriteTeamCode = prefs.favoriteTeamCode,
+                    favoriteTeamCode = prefs.favoriteTeamFor(widgetLeague),
                     updatedText = WidgetFormatters.formatUpdatedTime(prefs.lastSyncEpochMs),
                     logos = logos
                 )
@@ -94,12 +102,13 @@ class StandingsWidget : GlanceAppWidget() {
 private fun StandingsWidgetContent(
     context: Context,
     sizeClass: WidgetSizeClass,
-    leagueBadge: String,
+    leagueId: com.puckwidget.app.domain.model.LeagueId,
     liveResult: LiveStandingsResult,
     favoriteTeamCode: String?,
     updatedText: String,
     logos: Map<String, Bitmap?>
 ) {
+    val leagueBadge = leagueId.displayName
     val displayRows = if (sizeClass.isCompactWidth && !sizeClass.isMediumOrTaller) {
         TeamFormCalculator.extractNeighborhood(
             rows = liveResult.rows,
@@ -233,6 +242,7 @@ private fun StandingsWidgetContent(
                         item.row.teamCode.equals(favoriteTeamCode, ignoreCase = true)
                     StandingsWidgetRow(
                         context = context,
+                        leagueId = leagueId,
                         sizeClass = sizeClass,
                         item = item,
                         isFavorite = isFav,
@@ -242,18 +252,35 @@ private fun StandingsWidgetContent(
                 }
             }
 
-            // Expanded footer legend
+            // Expanded footer legend adapted to the widget's league
             if (sizeClass.isExpandedWidth && sizeClass.isTall) {
                 Spacer(GlanceModifier.height(4.dp))
                 Row(
                     modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ZoneDotLegend(StandingZone.PLAYOFF_DIRECT, "1–6 QF")
-                    Spacer(GlanceModifier.width(8.dp))
-                    ZoneDotLegend(StandingZone.PLAY_IN, "7–10 Play-In")
-                    Spacer(GlanceModifier.width(8.dp))
-                    ZoneDotLegend(StandingZone.RELEGATION, "13–14 Play-Out")
+                    when (leagueId) {
+                        com.puckwidget.app.domain.model.LeagueId.SHL -> {
+                            ZoneDotLegend(StandingZone.PLAYOFF_DIRECT, "1–6 QF")
+                            Spacer(GlanceModifier.width(8.dp))
+                            ZoneDotLegend(StandingZone.PLAY_IN, "7–10 Play-In")
+                            Spacer(GlanceModifier.width(8.dp))
+                            ZoneDotLegend(StandingZone.RELEGATION, "13–14 Play-Out")
+                        }
+                        com.puckwidget.app.domain.model.LeagueId.NHL -> {
+                            ZoneDotLegend(StandingZone.PLAYOFF_DIRECT, "1–16 Playoffs")
+                        }
+                        com.puckwidget.app.domain.model.LeagueId.LIIGA -> {
+                            ZoneDotLegend(StandingZone.PLAYOFF_DIRECT, "1–4 QF")
+                            Spacer(GlanceModifier.width(8.dp))
+                            ZoneDotLegend(StandingZone.PLAY_IN, "5–12 Play-In")
+                        }
+                        com.puckwidget.app.domain.model.LeagueId.EHL -> {
+                            ZoneDotLegend(StandingZone.PLAYOFF_DIRECT, "1–8 Playoffs")
+                            Spacer(GlanceModifier.width(8.dp))
+                            ZoneDotLegend(StandingZone.RELEGATION, "9+ Qual")
+                        }
+                    }
                 }
             }
         }
@@ -285,6 +312,7 @@ private fun ZoneDotLegend(zone: StandingZone, label: String) {
 @Composable
 private fun StandingsWidgetRow(
     context: Context,
+    leagueId: com.puckwidget.app.domain.model.LeagueId,
     sizeClass: WidgetSizeClass,
     item: LiveStandingRow,
     isFavorite: Boolean,
@@ -312,7 +340,7 @@ private fun StandingsWidgetRow(
             .fillMaxWidth()
             .background(bg)
             .cornerRadius(8.dp)
-            .clickable(openAppTabAction(context, "standings"))
+            .clickable(openTeamProfileAction(context, leagueId, row.teamCode))
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

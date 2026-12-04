@@ -61,16 +61,24 @@ class GamesWidget : GlanceAppWidget() {
         setOf(COMPACT_SIZE, STANDARD_SIZE, EXPANDED_SIZE)
     )
 
+    override suspend fun onDelete(context: Context, glanceId: GlanceId) {
+        super.onDelete(context, glanceId)
+        val appWidgetId = androidx.glance.appwidget.GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+        context.appContainer.preferencesRepository.clearWidgetPrefs(appWidgetId)
+    }
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = context.appContainer
         val prefs = container.preferencesRepository.getPreferences()
-        val games = container.repository.getGamesSnapshot(prefs.selectedLeague)
+        val appWidgetId = androidx.glance.appwidget.GlanceAppWidgetManager(context).getAppWidgetId(id)
+        val widgetLeague = container.preferencesRepository.getLeagueForWidget(appWidgetId) ?: prefs.selectedLeague
+        val games = container.repository.getGamesSnapshot(widgetLeague)
         val selection = MatchdaySelector.selectWidgetGames(
             games = games,
             nowEpochMs = System.currentTimeMillis()
         )
         // Sort favorite team's game to top so compact mode always highlights it first
-        val fav = prefs.favoriteTeamCode
+        val fav = prefs.favoriteTeamFor(widgetLeague)
         val orderedGames = if (!fav.isNullOrBlank()) {
             selection.games.sortedByDescending { it.involvesTeam(fav) }
         } else {
@@ -79,7 +87,7 @@ class GamesWidget : GlanceAppWidget() {
         val logoMap = orderedGames
             .flatMap { listOf(it.homeTeamCode, it.awayTeamCode) }
             .distinct()
-            .associateWith { code -> container.teamLogoCache.loadWidgetBitmap(code) }
+            .associateWith { code -> container.teamLogoCache.loadWidgetBitmap(code, widgetLeague.code) }
 
         provideContent {
             PuckGlanceTheme {
@@ -87,7 +95,7 @@ class GamesWidget : GlanceAppWidget() {
                 GamesWidgetContent(
                     context = context,
                     sizeClass = sizeClass,
-                    leagueBadge = prefs.selectedLeague.displayName,
+                    leagueBadge = widgetLeague.displayName,
                     selection = selection.copy(games = orderedGames),
                     favoriteTeamCode = fav,
                     updatedText = WidgetFormatters.formatUpdatedTime(prefs.lastSyncEpochMs),
@@ -200,7 +208,7 @@ private fun GameWidgetRow(
             .fillMaxWidth()
             .background(rowBg)
             .cornerRadius(12.dp)
-            .clickable(openGameDetailAction(context, game.id))
+            .clickable(openGameDetailAction(context, game.id, game.leagueId))
             .padding(
                 horizontal = if (sizeClass.isCompactWidth) 6.dp else 8.dp,
                 vertical = if (sizeClass.isCompactWidth) 5.dp else 6.dp

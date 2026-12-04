@@ -126,8 +126,8 @@ fun WidgetsSettingsScreen(
             TeamFormSummary(emptyList(), null, emptyList())
         }
     }
-    val cutlines = remember(liveStandings.rows) {
-        TeamFormCalculator.extractCutlineGroups(liveStandings.rows)
+    val cutlines = remember(liveStandings.rows, preferences.selectedLeague) {
+        TeamFormCalculator.extractCutlineGroups(liveStandings.rows, preferences.selectedLeague)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -144,13 +144,13 @@ fun WidgetsSettingsScreen(
         ) {
             item {
                 Text(
-                    text = "Home Screen Widgets (6 Distinct Adaptive Widgets)",
+                    text = "Home Screen Widgets (6 Adaptive Multi-League Widgets)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Drag any widget's handles to scale features up or down. Tables automatically switch to Live Standings during games.",
+                    text = "Tap any widget's league pill (SHL/NHL/Liiga/EHL) to switch leagues per widget, tap teams to open Team Profiles, and drag handles to scale features.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -160,8 +160,8 @@ fun WidgetsSettingsScreen(
             item {
                 WidgetShowcaseCard(
                     title = "All-in-One Hockey Hub",
-                    sizeBadge = "3×3 → 5×5 • Interactive Tabs",
-                    description = "Combines your club banner, live scores, and live table with tap-to-switch Overview / Games / Live Table tabs right on your home screen.",
+                    sizeBadge = "3×3 → 5×5 • 4 Interactive Tabs",
+                    description = "Interactive Overview, Games, Live Table, and multi-league My Clubs tabs right on your home screen—complete with GF/GA splits, team insights, and one-tap Team Profile & Match Center links.",
                     onAddClick = {
                         if (!requestPinWidget(context, DashboardWidgetReceiver::class.java)) {
                             showManualPinHelp = "All-in-One Hockey Hub"
@@ -181,8 +181,8 @@ fun WidgetsSettingsScreen(
             item {
                 WidgetShowcaseCard(
                     title = "Mini Score & Countdown Pill",
-                    sizeBadge = "2×1 → 5×1 • 1-Row Strip",
-                    description = "Sleek single-row home screen bar. Stretch wider to reveal team crests, live table ranks, and one-tap refresh.",
+                    sizeBadge = "2×1 → 5×1 • Multi-League Strip",
+                    description = "Pin any club from SHL, NHL, Liiga, or EHL as a sleek 1-row bar. Stretch wide for crests, live ranks, and direct Match Center deep-links.",
                     onAddClick = {
                         if (!requestPinWidget(context, MiniScoreWidgetReceiver::class.java)) {
                             showManualPinHelp = "Mini Score & Countdown"
@@ -193,12 +193,12 @@ fun WidgetsSettingsScreen(
                 }
             }
 
-            // 3. Favorite Team Spotlight (Unified Form + Upcoming + Live Table)
+            // 3. Favorite Team Spotlight (Unified Form + Stats/Insights + Upcoming + Live Table)
             item {
                 WidgetShowcaseCard(
                     title = "Favorite Team Spotlight",
-                    sizeBadge = "2×1 → 4×4 • Scrollable Hub",
-                    description = "Scales from a compact 2×1 strip up to a scrollable 4×4 club hub with Last 5 form, streak, upcoming games, recent scores, and Live Table position.",
+                    sizeBadge = "2×1 → 4×4 • Stats, Insights & Schedule",
+                    description = "Scales up to a scrollable club hub with GF/G, GA/G, Home/Away splits, top Team Insight, Last 5 form, upcoming & recent games, and direct Team Profile taps.",
                     onAddClick = {
                         if (!requestPinWidget(context, TeamSpotlightWidgetReceiver::class.java)) {
                             showManualPinHelp = "Favorite Team Spotlight"
@@ -219,8 +219,8 @@ fun WidgetsSettingsScreen(
             item {
                 WidgetShowcaseCard(
                     title = "Live Standings Table",
-                    sizeBadge = "2×2 → 5×5 • Auto Live",
-                    description = "Automatically switches to Live Table during games with ▲/▼ rank movement and +pts. Stretch wide for W, GF:GA & zone legend.",
+                    sizeBadge = "2×2 → 5×5 • Tap Team → Profile",
+                    description = "Switches to Live Table during games with ▲/▼ rank movement, league-specific zone legends, per-widget league switcher, and tap-any-row Team Profile links.",
                     onAddClick = {
                         if (!requestPinWidget(context, StandingsWidgetReceiver::class.java)) {
                             showManualPinHelp = "Hockey Live Standings"
@@ -239,8 +239,8 @@ fun WidgetsSettingsScreen(
             item {
                 WidgetShowcaseCard(
                     title = "Games & Live Scores",
-                    sizeBadge = "2×2 → 5×5 • Resizable",
-                    description = "Compact 2×2 match ticker up to expanded 4×4 cards with full club names, arenas, rounds, and live period clocks.",
+                    sizeBadge = "2×2 → 5×5 • Per-Widget League",
+                    description = "Tap the league pill to switch SHL/NHL/Liiga/EHL per widget. Compact 2×2 ticker scales up to full cards with arenas, rounds, and live clocks.",
                     onAddClick = {
                         if (!requestPinWidget(context, GamesWidgetReceiver::class.java)) {
                             showManualPinHelp = "Hockey Games & Scores"
@@ -258,12 +258,12 @@ fun WidgetsSettingsScreen(
             // 6. Playoff & Relegation Cutlines
             item {
                 WidgetShowcaseCard(
-                    title = "Playoff & Relegation Cutlines",
-                    sizeBadge = "3×2 → 5×4 • Live Race",
-                    description = "Follows the Top-6 Quarterfinal, Play-In (7–10), and Relegation Play-Out (13–14) cutlines live. Tall mode shows both races at once.",
+                    title = "Playoff & Cutline Races",
+                    sizeBadge = "3×2 → 5×4 • Multi-League Cutlines",
+                    description = "Tracks league-accurate cutline battles across SHL (Top 6 & Play-Out), NHL (Top 16), Liiga (Top 4 & Top 12), and EHL (Top 8)—tap any club to open its Team Profile.",
                     onAddClick = {
                         if (!requestPinWidget(context, CutlineWidgetReceiver::class.java)) {
-                            showManualPinHelp = "Playoff & Relegation Cutlines"
+                            showManualPinHelp = "Playoff & Cutline Races"
                         }
                     }
                 ) {

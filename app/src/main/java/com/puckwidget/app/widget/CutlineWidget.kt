@@ -92,16 +92,17 @@ class CutlineWidget : GlanceAppWidget() {
         val prefs = container.preferencesRepository.getPreferences()
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         val mode = container.preferencesRepository.getCutlineModeForWidget(appWidgetId)
+        val widgetLeague = container.preferencesRepository.getLeagueForWidget(appWidgetId) ?: prefs.selectedLeague
 
-        val games = container.repository.getGamesSnapshot(prefs.selectedLeague)
-        val officialStandings = container.repository.getStandingsSnapshot(prefs.selectedLeague)
+        val games = container.repository.getGamesSnapshot(widgetLeague)
+        val officialStandings = container.repository.getStandingsSnapshot(widgetLeague)
         val liveResult = LiveStandingsCalculator.compute(officialStandings, games)
-        val groups = TeamFormCalculator.extractCutlineGroups(liveResult.rows)
+        val groups = TeamFormCalculator.extractCutlineGroups(liveResult.rows, widgetLeague)
 
         val logos = (groups.playoffBubble + groups.relegationBattle)
             .map { it.row.teamCode }
             .distinct()
-            .associateWith { container.teamLogoCache.loadWidgetBitmap(it) }
+            .associateWith { container.teamLogoCache.loadWidgetBitmap(it, widgetLeague.code) }
 
         provideContent {
             PuckGlanceTheme {
@@ -109,11 +110,11 @@ class CutlineWidget : GlanceAppWidget() {
                 CutlineWidgetContent(
                     context = context,
                     sizeClass = sizeClass,
-                    leagueBadge = prefs.selectedLeague.displayName,
+                    leagueId = widgetLeague,
                     isLive = liveResult.isLiveActive,
                     mode = mode,
                     groups = groups,
-                    favCode = prefs.favoriteTeamCode,
+                    favCode = prefs.favoriteTeamFor(widgetLeague),
                     updatedText = WidgetFormatters.formatUpdatedTime(prefs.lastSyncEpochMs),
                     logos = logos
                 )
@@ -126,7 +127,7 @@ class CutlineWidget : GlanceAppWidget() {
 private fun CutlineWidgetContent(
     context: Context,
     sizeClass: WidgetSizeClass,
-    leagueBadge: String,
+    leagueId: com.puckwidget.app.domain.model.LeagueId,
     isLive: Boolean,
     mode: String,
     groups: CutlineGroups,
@@ -134,6 +135,7 @@ private fun CutlineWidgetContent(
     updatedText: String,
     logos: Map<String, Bitmap?>
 ) {
+    val leagueBadge = leagueId.displayName
     val showBoth = sizeClass.isMediumOrTaller
 
     Column(
@@ -157,14 +159,14 @@ private fun CutlineWidgetContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CutlineModePill(
-                    label = "Playoffs (5–11)",
+                    label = groups.primaryShortLabel,
                     modeId = "playoff",
                     selected = mode != "relegation",
                     modifier = GlanceModifier.defaultWeight()
                 )
                 Spacer(GlanceModifier.width(4.dp))
                 CutlineModePill(
-                    label = "Relegation (11–14)",
+                    label = groups.secondaryShortLabel,
                     modeId = "relegation",
                     selected = mode == "relegation",
                     modifier = GlanceModifier.defaultWeight()
@@ -175,7 +177,7 @@ private fun CutlineWidgetContent(
         if (groups.playoffBubble.isEmpty() && groups.relegationBattle.isEmpty()) {
             Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Tap refresh to load SHL cutlines",
+                    text = "Tap refresh to load $leagueBadge cutlines",
                     style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp)
                 )
             }
@@ -186,7 +188,7 @@ private fun CutlineWidgetContent(
             if (showBoth || mode != "relegation") {
                 item {
                     Text(
-                        text = "TOP 6 QUARTERFINALS & PLAY-IN LINE",
+                        text = groups.primaryTitle.uppercase(),
                         style = TextStyle(
                             color = GlanceTheme.colors.primary,
                             fontSize = 9.sp,
@@ -196,17 +198,18 @@ private fun CutlineWidgetContent(
                     Spacer(GlanceModifier.height(3.dp))
                 }
                 items(groups.playoffBubble, itemId = { ("po_" + it.row.teamCode).hashCode().toLong() }) { item ->
-                    val gapTarget = if (item.row.rank <= 6) groups.sixthPlacePoints else groups.sixthPlacePoints
+                    val gapTarget = groups.sixthPlacePoints
                     CutlineRow(
                         context = context,
+                        leagueId = leagueId,
                         item = item,
                         gapPoints = gapTarget?.let { item.row.points - it },
                         isFav = favCode != null && item.row.teamCode.equals(favCode, ignoreCase = true),
                         logo = logos[item.row.teamCode]
                     )
-                    if (item.row.rank == 6) {
-                        CutlineDivider("TOP 6 CUTLINE")
-                    } else if (item.row.rank == 10) {
+                    if (item.row.rank == groups.primaryCutlineRank) {
+                        CutlineDivider("TOP ${groups.primaryCutlineRank} CUTLINE")
+                    } else if (leagueId == com.puckwidget.app.domain.model.LeagueId.SHL && item.row.rank == 10) {
                         CutlineDivider("PLAY-IN CUTLINE")
                     } else {
                         Spacer(GlanceModifier.height(2.dp))
@@ -221,9 +224,9 @@ private fun CutlineWidgetContent(
             if (showBoth || mode == "relegation") {
                 item {
                     Text(
-                        text = "RELEGATION PLAY-OUT LINE (12 vs 13)",
+                        text = groups.secondaryTitle.uppercase(),
                         style = TextStyle(
-                            color = RankDownColorProvider,
+                            color = if (leagueId == com.puckwidget.app.domain.model.LeagueId.SHL) RankDownColorProvider else GlanceTheme.colors.primary,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -233,13 +236,17 @@ private fun CutlineWidgetContent(
                 items(groups.relegationBattle, itemId = { ("rel_" + it.row.teamCode).hashCode().toLong() }) { item ->
                     CutlineRow(
                         context = context,
+                        leagueId = leagueId,
                         item = item,
                         gapPoints = groups.twelfthPlacePoints?.let { item.row.points - it },
                         isFav = favCode != null && item.row.teamCode.equals(favCode, ignoreCase = true),
                         logo = logos[item.row.teamCode]
                     )
-                    if (item.row.rank == 12) {
-                        CutlineDivider("PLAY-OUT LINE")
+                    if (item.row.rank == groups.secondaryCutlineRank && groups.secondaryCutlineRank > 1) {
+                        CutlineDivider(
+                            if (leagueId == com.puckwidget.app.domain.model.LeagueId.SHL) "PLAY-OUT LINE"
+                            else "TOP ${groups.secondaryCutlineRank} LINE"
+                        )
                     } else {
                         Spacer(GlanceModifier.height(2.dp))
                     }
@@ -309,6 +316,7 @@ private fun CutlineDivider(label: String) {
 @Composable
 private fun CutlineRow(
     context: Context,
+    leagueId: com.puckwidget.app.domain.model.LeagueId,
     item: LiveStandingRow,
     gapPoints: Int?,
     isFav: Boolean,
@@ -324,7 +332,7 @@ private fun CutlineRow(
             .fillMaxWidth()
             .background(bg)
             .cornerRadius(8.dp)
-            .clickable(openAppTabAction(context, "standings"))
+            .clickable(openTeamProfileAction(context, leagueId, row.teamCode))
             .padding(horizontal = 6.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

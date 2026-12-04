@@ -97,14 +97,15 @@ class DashboardWidget : GlanceAppWidget() {
         val prefs = container.preferencesRepository.getPreferences()
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         val activeTab = container.preferencesRepository.getDashboardTabForWidget(appWidgetId)
+        val widgetLeague = container.preferencesRepository.getLeagueForWidget(appWidgetId) ?: prefs.selectedLeague
 
-        val games = container.repository.getGamesSnapshot(prefs.selectedLeague)
-        val officialStandings = container.repository.getStandingsSnapshot(prefs.selectedLeague)
+        val games = container.repository.getGamesSnapshot(widgetLeague)
+        val officialStandings = container.repository.getStandingsSnapshot(widgetLeague)
         val nowMs = System.currentTimeMillis()
 
         val liveStandings = LiveStandingsCalculator.compute(officialStandings, games)
         val matchday = MatchdaySelector.selectWidgetGames(games, nowMs)
-        val favCode = prefs.favoriteTeamCode ?: liveStandings.rows.firstOrNull()?.row?.teamCode
+        val favCode = prefs.favoriteTeamFor(widgetLeague) ?: liveStandings.rows.firstOrNull()?.row?.teamCode
         val favStanding = favCode?.let { code ->
             liveStandings.rows.firstOrNull { it.row.teamCode.equals(code, ignoreCase = true) }
         }
@@ -112,6 +113,59 @@ class DashboardWidget : GlanceAppWidget() {
             TeamFormCalculator.computeForm(games, favCode, nowMs, lastN = 5, upcomingN = 2)
         } else {
             TeamFormSummary(emptyList(), null, emptyList())
+        }
+        val favMetrics = if (favCode != null) {
+            com.puckwidget.app.domain.TeamInsightsGenerator.buildScheduleMetrics(
+                teamCode = favCode,
+                allGames = games,
+                allStandings = officialStandings
+            )
+        } else {
+            emptyList()
+        }
+        val favInsight = if (favStanding != null) {
+            val team = com.puckwidget.app.domain.model.HockeyTeam(
+                id = favStanding.row.teamCode,
+                leagueId = widgetLeague,
+                code = favStanding.row.teamCode,
+                shortName = favStanding.row.shortName,
+                fullName = favStanding.row.teamName,
+                logoUrl = favStanding.row.logoUrl
+            )
+            com.puckwidget.app.domain.TeamInsightsGenerator.generate(
+                team = team,
+                standing = favStanding,
+                allStandings = officialStandings,
+                allGames = games,
+                form = favForm,
+                teamStats = favMetrics,
+                players = emptyList()
+            ).firstOrNull()
+        } else {
+            null
+        }
+
+        // Build Multi-League Favorites summary for the "My Clubs" tab
+        val multiLeagueClubs = prefs.favoriteTeamsByLeague.entries.mapNotNull { (league, code) ->
+            val lGames = if (league == widgetLeague) games else container.repository.getGamesSnapshot(league)
+            val lStandings = if (league == widgetLeague) officialStandings else container.repository.getStandingsSnapshot(league)
+            val lLive = LiveStandingsCalculator.compute(lStandings, lGames)
+            val lRow = lLive.rows.firstOrNull { it.row.teamCode.equals(code, ignoreCase = true) }
+            val lForm = TeamFormCalculator.computeForm(lGames, code, nowMs, lastN = 5, upcomingN = 1)
+            val lSpot = MatchdaySelector.selectTeamSpotlightGame(lGames, code, nowMs)
+            val logo = container.teamLogoCache.loadWidgetBitmap(code, league.code)
+            MultiLeagueClubSnapshot(
+                leagueId = league,
+                teamCode = code,
+                teamName = lRow?.row?.shortName ?: code,
+                rank = lRow?.row?.rank,
+                leagueSize = lStandings.size.takeIf { it > 0 },
+                points = lRow?.row?.points,
+                rankDelta = lRow?.rankDelta ?: 0,
+                streakLabel = lForm.streakLabel,
+                featuredGame = lSpot.featuredGame,
+                logo = logo
+            )
         }
 
         val orderedGames = if (!favCode.isNullOrBlank()) {
@@ -123,7 +177,7 @@ class DashboardWidget : GlanceAppWidget() {
         val logos = liveStandings.rows.map { it.row.teamCode }
             .plus(orderedGames.flatMap { listOf(it.homeTeamCode, it.awayTeamCode) })
             .distinct()
-            .associateWith { code -> container.teamLogoCache.loadWidgetBitmap(code) }
+            .associateWith { code -> container.teamLogoCache.loadWidgetBitmap(code, widgetLeague.code) }
 
         provideContent {
             PuckGlanceTheme {
@@ -131,14 +185,19 @@ class DashboardWidget : GlanceAppWidget() {
                 DashboardWidgetContent(
                     context = context,
                     sizeClass = sizeClass,
-                    leagueBadge = prefs.selectedLeague.displayName,
+                    leagueId = widgetLeague,
+                    leagueTeamCount = officialStandings.size,
                     activeTab = activeTab,
                     matchday = matchday.copy(games = orderedGames),
                     liveStandings = liveStandings,
                     favCode = favCode,
                     favStanding = favStanding,
                     favForm = favForm,
+                    favMetrics = favMetrics,
+                    favInsight = favInsight,
+                    multiLeagueClubs = multiLeagueClubs,
                     updatedText = WidgetFormatters.formatUpdatedTime(prefs.lastSyncEpochMs),
+                    nowMs = nowMs,
                     logos = logos
                 )
             }
@@ -146,18 +205,36 @@ class DashboardWidget : GlanceAppWidget() {
     }
 }
 
+private data class MultiLeagueClubSnapshot(
+    val leagueId: com.puckwidget.app.domain.model.LeagueId,
+    val teamCode: String,
+    val teamName: String,
+    val rank: Int?,
+    val leagueSize: Int?,
+    val points: Int?,
+    val rankDelta: Int,
+    val streakLabel: String?,
+    val featuredGame: HockeyGame?,
+    val logo: Bitmap?
+)
+
 @Composable
 private fun DashboardWidgetContent(
     context: Context,
     sizeClass: WidgetSizeClass,
-    leagueBadge: String,
+    leagueId: com.puckwidget.app.domain.model.LeagueId,
+    leagueTeamCount: Int,
     activeTab: String,
     matchday: MatchdaySelection,
     liveStandings: LiveStandingsResult,
     favCode: String?,
     favStanding: LiveStandingRow?,
     favForm: TeamFormSummary,
+    favMetrics: List<com.puckwidget.app.domain.model.TeamStatMetric>,
+    favInsight: com.puckwidget.app.domain.model.TeamInsight?,
+    multiLeagueClubs: List<MultiLeagueClubSnapshot>,
     updatedText: String,
+    nowMs: Long,
     logos: Map<String, Bitmap?>
 ) {
     val hasLive = matchday.hasLiveGames || liveStandings.isLiveActive
@@ -170,14 +247,14 @@ private fun DashboardWidgetContent(
             .padding(12.dp)
     ) {
         WidgetHeader(
-            leagueBadge = leagueBadge,
+            leagueBadge = leagueId.displayName,
             title = if (hasLive) "Live Hub" else "Hockey Hub",
             updatedText = updatedText,
             hasLive = hasLive,
             onTitleClick = openAppTabAction(context, "games")
         )
 
-        // Interactive Tab Strip directly inside the widget
+        // Interactive Tab Strip directly inside the widget (Overview | Games | Table | Clubs)
         Row(
             modifier = GlanceModifier.fillMaxWidth().padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -197,11 +274,20 @@ private fun DashboardWidgetContent(
             )
             Spacer(GlanceModifier.width(4.dp))
             DashboardTabPill(
-                label = if (liveStandings.isLiveActive) "Live Table" else "Table",
+                label = if (liveStandings.isLiveActive) "Live" else "Table",
                 tabId = "table",
                 selected = activeTab == "table",
                 modifier = GlanceModifier.defaultWeight()
             )
+            if (multiLeagueClubs.isNotEmpty()) {
+                Spacer(GlanceModifier.width(4.dp))
+                DashboardTabPill(
+                    label = "Clubs",
+                    tabId = "clubs",
+                    selected = activeTab == "clubs",
+                    modifier = GlanceModifier.defaultWeight()
+                )
+            }
         }
 
         when (activeTab) {
@@ -213,18 +299,28 @@ private fun DashboardWidgetContent(
             )
             "table" -> DashboardTableList(
                 context = context,
+                leagueId = leagueId,
                 rows = liveStandings.rows,
                 favCode = favCode,
                 logos = logos
             )
+            "clubs" -> DashboardMultiLeagueClubsTab(
+                context = context,
+                clubs = multiLeagueClubs,
+                nowMs = nowMs
+            )
             else -> DashboardOverviewTab(
                 context = context,
                 sizeClass = sizeClass,
+                leagueId = leagueId,
+                leagueTeamCount = leagueTeamCount,
                 matchday = matchday,
                 liveStandings = liveStandings,
                 favCode = favCode,
                 favStanding = favStanding,
                 favForm = favForm,
+                favMetrics = favMetrics,
+                favInsight = favInsight,
                 logos = logos
             )
         }
@@ -250,7 +346,7 @@ private fun DashboardTabPill(
                     actionParametersOf(DashboardTabKey to tabId)
                 )
             )
-            .padding(vertical = 5.dp, horizontal = 6.dp),
+            .padding(vertical = 5.dp, horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -270,11 +366,15 @@ private fun DashboardTabPill(
 private fun DashboardOverviewTab(
     context: Context,
     sizeClass: WidgetSizeClass,
+    leagueId: com.puckwidget.app.domain.model.LeagueId,
+    leagueTeamCount: Int,
     matchday: MatchdaySelection,
     liveStandings: LiveStandingsResult,
     favCode: String?,
     favStanding: LiveStandingRow?,
     favForm: TeamFormSummary,
+    favMetrics: List<com.puckwidget.app.domain.model.TeamStatMetric>,
+    favInsight: com.puckwidget.app.domain.model.TeamInsight?,
     logos: Map<String, Bitmap?>
 ) {
     val maxGames = if (sizeClass.isTall) 3 else 2
@@ -283,54 +383,96 @@ private fun DashboardOverviewTab(
     } else {
         emptyList()
     }
+    val metricsByKey = favMetrics.associateBy { it.key }
+    val gfText = metricsByKey["GF_GP"]?.value
+    val gaText = metricsByKey["GA_GP"]?.value
+    val homeSplit = metricsByKey["HOME_SPLIT"]?.value
+    val awaySplit = metricsByKey["AWAY_SPLIT"]?.value
 
     LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-        // Favorite Team Quick Banner
+        // Favorite Team Quick Banner -> Opens Team Profile directly!
         if (favStanding != null && favCode != null) {
             item {
-                Row(
+                Column(
                     modifier = GlanceModifier
                         .fillMaxWidth()
                         .background(GlanceTheme.colors.primaryContainer)
                         .cornerRadius(12.dp)
-                        .clickable(openAppTabAction(context, "standings"))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .clickable(openTeamProfileAction(context, leagueId, favCode))
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
-                    WidgetTeamCrest(favCode, logos[favCode], size = 24.dp)
-                    Spacer(GlanceModifier.width(8.dp))
-                    Column(modifier = GlanceModifier.defaultWeight()) {
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        WidgetTeamCrest(favCode, logos[favCode], size = 24.dp)
+                        Spacer(GlanceModifier.width(8.dp))
+                        Column(modifier = GlanceModifier.defaultWeight()) {
+                            Text(
+                                text = favStanding.row.teamName,
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onPrimaryContainer,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val ofTotal = if (leagueTeamCount > 0) "/$leagueTeamCount" else ""
+                                Text(
+                                    text = "#${favStanding.row.rank}$ofTotal • ${favStanding.row.points} pts • GD ${WidgetFormatters.formatGoalDiff(favStanding.row.goalDiff)}",
+                                    style = TextStyle(
+                                        color = GlanceTheme.colors.onPrimaryContainer,
+                                        fontSize = 10.sp
+                                    ),
+                                    maxLines = 1
+                                )
+                                if (favStanding.rankDelta != 0) {
+                                    Spacer(GlanceModifier.width(4.dp))
+                                    RankDeltaBadge(favStanding.rankDelta)
+                                }
+                            }
+                        }
+                        if (favForm.recentEntries.isNotEmpty()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                favForm.recentEntries.takeLast(3).forEach { entry ->
+                                    FormOutcomeDot(entry.outcome, size = 15.dp)
+                                    Spacer(GlanceModifier.width(2.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact Team Stats & Insight Strip
+                    val statChips = listOfNotNull(
+                        gfText?.let { "GF $it" },
+                        gaText?.let { "GA $it" },
+                        homeSplit?.let { "H $it" },
+                        awaySplit?.let { "A $it" }
+                    )
+                    if (statChips.isNotEmpty()) {
+                        Spacer(GlanceModifier.height(4.dp))
                         Text(
-                            text = favStanding.row.teamName,
+                            text = statChips.joinToString(" • "),
                             style = TextStyle(
                                 color = GlanceTheme.colors.onPrimaryContainer,
-                                fontSize = 12.sp,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                    if (sizeClass.isTall && favInsight != null) {
+                        Spacer(GlanceModifier.height(2.dp))
+                        Text(
+                            text = "★ ${favInsight.headline}",
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onPrimaryContainer,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             maxLines = 1
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "#${favStanding.row.rank} • ${favStanding.row.points} pts • GD ${WidgetFormatters.formatGoalDiff(favStanding.row.goalDiff)}",
-                                style = TextStyle(
-                                    color = GlanceTheme.colors.onPrimaryContainer,
-                                    fontSize = 10.sp
-                                ),
-                                maxLines = 1
-                            )
-                            if (favStanding.rankDelta != 0) {
-                                Spacer(GlanceModifier.width(4.dp))
-                                RankDeltaBadge(favStanding.rankDelta)
-                            }
-                        }
-                    }
-                    if (favForm.recentEntries.isNotEmpty()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            favForm.recentEntries.takeLast(3).forEach { entry ->
-                                FormOutcomeDot(entry.outcome, size = 15.dp)
-                                Spacer(GlanceModifier.width(2.dp))
-                            }
-                        }
                     }
                 }
                 Spacer(GlanceModifier.height(8.dp))
@@ -379,12 +521,124 @@ private fun DashboardOverviewTab(
             items(tablePreviewRows, itemId = { ("ov_s_" + it.row.teamCode).hashCode().toLong() }) { item ->
                 CompactDashboardStandingRow(
                     context = context,
+                    leagueId = leagueId,
                     item = item,
                     isFav = favCode != null && item.row.teamCode.equals(favCode, ignoreCase = true),
                     logo = logos[item.row.teamCode]
                 )
                 Spacer(GlanceModifier.height(2.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun DashboardMultiLeagueClubsTab(
+    context: Context,
+    clubs: List<MultiLeagueClubSnapshot>,
+    nowMs: Long
+) {
+    if (clubs.isEmpty()) {
+        Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "Star a team in any league to track all your clubs here.",
+                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp)
+            )
+        }
+        return
+    }
+    LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
+        items(clubs, itemId = { ("club_${it.leagueId.code}_${it.teamCode}").hashCode().toLong() }) { club ->
+            val game = club.featuredGame
+            val scoreOrTime = when {
+                game == null -> "No game"
+                game.homeScore != null && game.awayScore != null -> {
+                    val isHome = game.homeTeamCode.equals(club.teamCode, true)
+                    val opp = if (isHome) game.awayTeamCode else game.homeTeamCode
+                    val score = if (isHome) "${game.homeScore}–${game.awayScore}" else "${game.awayScore}–${game.homeScore}"
+                    if (game.status.isLive) "LIVE $score $opp" else "$score vs $opp"
+                }
+                else -> {
+                    val isHome = game.homeTeamCode.equals(club.teamCode, true)
+                    val opp = if (isHome) game.awayTeamCode else game.homeTeamCode
+                    "${if (isHome) "vs" else "@"} $opp • ${WidgetFormatters.formatCountdownOrTime(game.startTimeEpochMs, nowMs)}"
+                }
+            }
+            Row(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .background(GlanceTheme.colors.surfaceVariant)
+                    .cornerRadius(10.dp)
+                    .clickable(openTeamProfileAction(context, club.leagueId, club.teamCode))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .background(GlanceTheme.colors.primaryContainer)
+                        .cornerRadius(6.dp)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = club.leagueId.displayName,
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onPrimaryContainer,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                }
+                Spacer(GlanceModifier.width(6.dp))
+                WidgetTeamCrest(club.teamCode, club.logo, size = 18.dp)
+                Spacer(GlanceModifier.width(6.dp))
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = club.teamName,
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurface,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1
+                        )
+                        if (club.rank != null) {
+                            Spacer(GlanceModifier.width(4.dp))
+                            Text(
+                                text = "#${club.rank}${club.leagueSize?.let { "/$it" }.orEmpty()}",
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.primary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                        if (club.streakLabel != null) {
+                            Spacer(GlanceModifier.width(4.dp))
+                            Text(
+                                text = club.streakLabel,
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onSurfaceVariant,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Text(
+                        text = scoreOrTime,
+                        style = TextStyle(
+                            color = if (game?.status?.isLive == true) LiveBadgeColorProvider else GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = 9.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(GlanceModifier.height(4.dp))
         }
     }
 }
@@ -422,6 +676,7 @@ private fun DashboardGamesList(
 @Composable
 private fun DashboardTableList(
     context: Context,
+    leagueId: com.puckwidget.app.domain.model.LeagueId,
     rows: List<LiveStandingRow>,
     favCode: String?,
     logos: Map<String, Bitmap?>
@@ -439,6 +694,7 @@ private fun DashboardTableList(
         items(rows, itemId = { ("tab_s_" + it.row.teamCode).hashCode().toLong() }) { item ->
             CompactDashboardStandingRow(
                 context = context,
+                leagueId = leagueId,
                 item = item,
                 isFav = favCode != null && item.row.teamCode.equals(favCode, ignoreCase = true),
                 logo = logos[item.row.teamCode]
@@ -470,7 +726,7 @@ private fun CompactDashboardGameRow(
             .fillMaxWidth()
             .background(bg)
             .cornerRadius(10.dp)
-            .clickable(openGameDetailAction(context, game.id))
+            .clickable(openGameDetailAction(context, game.id, game.leagueId))
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -525,6 +781,7 @@ private fun CompactDashboardGameRow(
 @Composable
 private fun CompactDashboardStandingRow(
     context: Context,
+    leagueId: com.puckwidget.app.domain.model.LeagueId,
     item: LiveStandingRow,
     isFav: Boolean,
     logo: Bitmap?
@@ -539,7 +796,7 @@ private fun CompactDashboardStandingRow(
             .fillMaxWidth()
             .background(bg)
             .cornerRadius(8.dp)
-            .clickable(openAppTabAction(context, "standings"))
+            .clickable(openTeamProfileAction(context, leagueId, row.teamCode))
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -62,16 +62,25 @@ class TeamSpotlightConfigActivity : ComponentActivity() {
         setContent {
             PuckWidgetTheme {
                 val scope = rememberCoroutineScope()
+                val availableLeagues = remember { applicationContext.appContainer.repository.availableLeagues() }
+                var selectedLeague by remember { mutableStateOf(com.puckwidget.app.domain.model.LeagueId.SHL) }
                 var teams by remember { mutableStateOf<List<HockeyTeam>>(emptyList()) }
                 var isLoading by remember { mutableStateOf(true) }
 
                 LaunchedEffect(Unit) {
+                    selectedLeague = applicationContext.appContainer.preferencesRepository.getPreferences().selectedLeague
+                }
+
+                LaunchedEffect(selectedLeague) {
+                    isLoading = true
                     val container = applicationContext.appContainer
-                    val prefs = container.preferencesRepository.getPreferences()
-                    var cached = container.repository.getTeamsSnapshot(prefs.selectedLeague)
+                    var cached = container.repository.getTeamsSnapshot(selectedLeague)
                     if (cached.isEmpty()) {
-                        container.repository.syncLeague(prefs.selectedLeague)
-                        cached = container.repository.getTeamsSnapshot(prefs.selectedLeague)
+                        val res = container.repository.syncLeague(selectedLeague)
+                        if (res is com.puckwidget.app.data.SyncResult.Success) {
+                            container.teamLogoCache.prefetchLogos(res.teams)
+                        }
+                        cached = container.repository.getTeamsSnapshot(selectedLeague)
                     }
                     teams = cached
                     isLoading = false
@@ -80,67 +89,82 @@ class TeamSpotlightConfigActivity : ComponentActivity() {
                 Scaffold(
                     topBar = {
                         TopAppBar(
-                            title = { Text("Choose Team for Widget") }
+                            title = { Text("Choose League & Team") }
                         )
                     }
                 ) { padding ->
-                    if (isLoading) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(padding),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                    ) {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CircularProgressIndicator()
+                            items(availableLeagues, key = { it.code }) { league ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = league == selectedLeague,
+                                    onClick = { selectedLeague = league },
+                                    label = { Text(league.displayName, fontWeight = FontWeight.SemiBold) }
+                                )
+                            }
                         }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(padding)
-                        ) {
-                            items(teams, key = { it.code }) { team ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            scope.launch {
-                                                val container = applicationContext.appContainer
-                                                container.preferencesRepository
-                                                    .setSpotlightTeamForWidget(appWidgetId, team.code)
-                                                WidgetUpdater.updateAllWidgets(applicationContext)
-                                                val resultIntent = Intent().putExtra(
-                                                    AppWidgetManager.EXTRA_APPWIDGET_ID,
-                                                    appWidgetId
-                                                )
-                                                setResult(Activity.RESULT_OK, resultIntent)
-                                                finish()
+
+                        if (isLoading) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(teams, key = { it.code }) { team ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                scope.launch {
+                                                    val container = applicationContext.appContainer
+                                                    container.preferencesRepository
+                                                        .setLeagueForWidget(appWidgetId, selectedLeague)
+                                                    container.preferencesRepository
+                                                        .setSpotlightTeamForWidget(appWidgetId, team.code)
+                                                    WidgetUpdater.updateAllWidgets(applicationContext)
+                                                    val resultIntent = Intent().putExtra(
+                                                        AppWidgetManager.EXTRA_APPWIDGET_ID,
+                                                        appWidgetId
+                                                    )
+                                                    setResult(Activity.RESULT_OK, resultIntent)
+                                                    finish()
+                                                }
                                             }
+                                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TeamLogoImage(
+                                            logoUrl = team.logoUrl,
+                                            teamCode = team.code,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        Spacer(Modifier.width(14.dp))
+                                        Column {
+                                            Text(
+                                                text = team.fullName,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "${selectedLeague.displayName} • ${team.code}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
-                                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TeamLogoImage(
-                                        logoUrl = team.logoUrl,
-                                        teamCode = team.code,
-                                        modifier = Modifier.size(32.dp)
-                                    )
-                                    Spacer(Modifier.width(14.dp))
-                                    Column {
-                                        Text(
-                                            text = team.fullName,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = team.code,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
                                     }
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                                 }
-                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                             }
                         }
                     }

@@ -34,7 +34,13 @@ data class CutlineGroups(
     val relegationBattle: List<LiveStandingRow>,
     val sixthPlacePoints: Int?,
     val tenthPlacePoints: Int?,
-    val twelfthPlacePoints: Int?
+    val twelfthPlacePoints: Int?,
+    val primaryTitle: String = "Top-6 QF & Play-In",
+    val primaryShortLabel: String = "Playoffs (5–11)",
+    val primaryCutlineRank: Int = 6,
+    val secondaryTitle: String = "Play-Out Race (11–14)",
+    val secondaryShortLabel: String = "Play-Out (11–14)",
+    val secondaryCutlineRank: Int = 12
 )
 
 object TeamFormCalculator {
@@ -134,16 +140,64 @@ object TeamFormCalculator {
      * - Playoff / Play-In race: ranks 5..11 (around the Top 6 Quarterfinal & Top 10 Play-In lines)
      * - Relegation Play-Out race: ranks 11..14 (around the 12 vs 13 Play-Out line)
      */
-    fun extractCutlineGroups(rows: List<LiveStandingRow>): CutlineGroups {
+    fun extractCutlineGroups(
+        rows: List<LiveStandingRow>,
+        leagueId: com.puckwidget.app.domain.model.LeagueId = com.puckwidget.app.domain.model.LeagueId.SHL
+    ): CutlineGroups {
         val sorted = rows.sortedBy { it.row.rank }
-        val playoffBubble = sorted.filter { it.row.rank in 5..11 }
-        val relegationBattle = sorted.filter { it.row.rank in 11..14 }
-        return CutlineGroups(
-            playoffBubble = playoffBubble,
-            relegationBattle = relegationBattle,
-            sixthPlacePoints = sorted.firstOrNull { it.row.rank == 6 }?.row?.points,
-            tenthPlacePoints = sorted.firstOrNull { it.row.rank == 10 }?.row?.points,
-            twelfthPlacePoints = sorted.firstOrNull { it.row.rank == 12 }?.row?.points
-        )
+        return when (leagueId) {
+            com.puckwidget.app.domain.model.LeagueId.SHL -> CutlineGroups(
+                playoffBubble = sorted.filter { it.row.rank in 5..11 },
+                relegationBattle = sorted.filter { it.row.rank in 11..14 },
+                sixthPlacePoints = sorted.firstOrNull { it.row.rank == 6 }?.row?.points,
+                tenthPlacePoints = sorted.firstOrNull { it.row.rank == 10 }?.row?.points,
+                twelfthPlacePoints = sorted.firstOrNull { it.row.rank == 12 }?.row?.points,
+                primaryTitle = "Top-6 QF & Play-In",
+                primaryShortLabel = "Playoffs (5–11)",
+                primaryCutlineRank = 6,
+                secondaryTitle = "Play-Out Race (11–14)",
+                secondaryShortLabel = "Play-Out (11–14)",
+                secondaryCutlineRank = 12
+            )
+            com.puckwidget.app.domain.model.LeagueId.NHL -> CutlineGroups(
+                playoffBubble = sorted.filter { it.row.rank in 13..20 },
+                relegationBattle = sorted.filter { it.row.rank in 1..6 },
+                sixthPlacePoints = sorted.firstOrNull { it.row.rank == 16 }?.row?.points,
+                tenthPlacePoints = sorted.firstOrNull { it.row.rank == 16 }?.row?.points,
+                twelfthPlacePoints = sorted.firstOrNull { it.row.rank == 1 }?.row?.points,
+                primaryTitle = "Playoff Cutline (Top 16)",
+                primaryShortLabel = "Cutline (13–20)",
+                primaryCutlineRank = 16,
+                secondaryTitle = "Presidents' Race (1–6)",
+                secondaryShortLabel = "Top 6 Race",
+                secondaryCutlineRank = 1
+            )
+            com.puckwidget.app.domain.model.LeagueId.LIIGA -> CutlineGroups(
+                playoffBubble = sorted.filter { it.row.rank in 3..8 },
+                relegationBattle = sorted.filter { it.row.rank in 10..15 },
+                sixthPlacePoints = sorted.firstOrNull { it.row.rank == 4 }?.row?.points,
+                tenthPlacePoints = sorted.firstOrNull { it.row.rank == 12 }?.row?.points,
+                twelfthPlacePoints = sorted.firstOrNull { it.row.rank == 12 }?.row?.points,
+                primaryTitle = "Top-4 Quarterfinals",
+                primaryShortLabel = "Top 4 (3–8)",
+                primaryCutlineRank = 4,
+                secondaryTitle = "Play-In Cutline (Top 12)",
+                secondaryShortLabel = "Play-In (10–15)",
+                secondaryCutlineRank = 12
+            )
+            com.puckwidget.app.domain.model.LeagueId.EHL -> CutlineGroups(
+                playoffBubble = sorted.filter { it.row.rank in 5..9 },
+                relegationBattle = sorted.filter { it.row.rank in 1..4 },
+                sixthPlacePoints = sorted.firstOrNull { it.row.rank == 8 }?.row?.points,
+                tenthPlacePoints = sorted.firstOrNull { it.row.rank == 8 }?.row?.points,
+                twelfthPlacePoints = sorted.firstOrNull { it.row.rank == 1 }?.row?.points,
+                primaryTitle = "Playoff Cutline (Top 8)",
+                primaryShortLabel = "Cutline (5–9)",
+                primaryCutlineRank = 8,
+                secondaryTitle = "Top Seeds (1–4)",
+                secondaryShortLabel = "Top 4 Seeds",
+                secondaryCutlineRank = 1
+            )
+        }
     }
 }

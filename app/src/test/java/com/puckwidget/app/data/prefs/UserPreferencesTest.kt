@@ -93,4 +93,29 @@ class UserPreferencesTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun widgetLeagues_pinIndependentlyAndCleanUpOnDelete() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = scope,
+                produceFile = { File(tempFolder.newFolder(), "prefs_widgets.preferences_pb") }
+            )
+            val repo = UserPreferencesRepository(dataStore)
+            repo.setLeagueForWidget(101, LeagueId.NHL)
+            repo.setLeagueForWidget(102, LeagueId.LIIGA)
+
+            assertEquals(LeagueId.NHL, repo.getLeagueForWidget(101))
+            assertEquals(LeagueId.LIIGA, repo.getLeagueForWidget(102))
+            assertEquals(setOf(LeagueId.NHL, LeagueId.LIIGA), repo.getPinnedWidgetLeagues())
+
+            repo.clearWidgetPrefs(101)
+            assertNull(repo.getLeagueForWidget(101))
+            assertEquals(setOf(LeagueId.LIIGA), repo.getPinnedWidgetLeagues())
+        } finally {
+            scope.cancel()
+        }
+    }
 }
+

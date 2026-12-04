@@ -36,10 +36,24 @@ class MainActivity : ComponentActivity() {
     private fun handleDeepLinkIntent(intent: Intent?) {
         val uri = intent?.data ?: return
         if (uri.scheme != "hockeywidgets") return
+        val segments = uri.pathSegments.orEmpty()
         when (uri.host) {
             "game" -> {
-                val gameId = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: return
-                pendingDeepLinkRoute.value = "game/$gameId"
+                if (segments.size >= 2) {
+                    val leagueCode = segments[0].takeIf { it.isNotBlank() } ?: return
+                    val gameId = segments[1].takeIf { it.isNotBlank() } ?: return
+                    pendingDeepLinkRoute.value = "game/$leagueCode/$gameId"
+                } else {
+                    val gameId = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: return
+                    pendingDeepLinkRoute.value = "game/$gameId"
+                }
+            }
+            "team" -> {
+                if (segments.size >= 2) {
+                    val leagueCode = segments[0].takeIf { it.isNotBlank() } ?: return
+                    val teamCode = segments[1].takeIf { it.isNotBlank() } ?: return
+                    pendingDeepLinkRoute.value = "team/$leagueCode/$teamCode"
+                }
             }
             "tab" -> {
                 val tab = uri.lastPathSegment?.lowercase() ?: return
