@@ -136,6 +136,57 @@ class EhlLeagueDataSource(
             }
         }
 
+    private data class CachedEhlStats(
+        val fetchedAtMs: Long,
+        val playersSummary: String?,
+        val goalkeepersSummary: String?,
+        val teamsPowerplay: String?
+    )
+
+    @Volatile
+    private var cachedEhlStats: CachedEhlStats? = null
+
+    override suspend fun fetchTeamProfile(
+        teamCode: String,
+        latestGame: HockeyGame?,
+        allStandings: List<com.puckwidget.app.domain.model.StandingRow>
+    ): com.puckwidget.app.domain.model.RemoteTeamProfilePayload? = withContext(Dispatchers.IO) {
+        val ssgt = cachedSsgtUuid ?: runCatching {
+            ShlParser.parseSeasonFilter(get("$sportalityBaseUrl/api/sports-v2/season-series-game-types-filter")).ssgtUuid
+                .also { cachedSsgtUuid = it }
+        }.getOrNull() ?: return@withContext null
+
+        val now = clockMs()
+        val cached = cachedEhlStats?.takeIf { now - it.fetchedAtMs < 10 * 60_000L }
+
+        val stats = cached ?: coroutineScope {
+            val playersD = async {
+                runCatching { get("$sportalityBaseUrl/api/statistics-v2/stats-info/players_summary?ssgtUuid=$ssgt&count=400") }.getOrNull()
+            }
+            val gkD = async {
+                runCatching { get("$sportalityBaseUrl/api/statistics-v2/stats-info/goalkeepers_summary?ssgtUuid=$ssgt&count=80") }.getOrNull()
+            }
+            val ppD = async {
+                runCatching { get("$sportalityBaseUrl/api/statistics-v2/stats-info/teams_powerplay?ssgtUuid=$ssgt&count=20") }.getOrNull()
+            }
+            CachedEhlStats(
+                fetchedAtMs = now,
+                playersSummary = playersD.await(),
+                goalkeepersSummary = gkD.await(),
+                teamsPowerplay = ppD.await()
+            ).also { cachedEhlStats = it }
+        }
+
+        com.puckwidget.app.data.remote.shl.SportalityTeamProfileParser.parseTeamProfile(
+            teamCode = teamCode,
+            playersSummaryJson = stats.playersSummary,
+            goalkeepersSummaryJson = stats.goalkeepersSummary,
+            teamsPowerplayJson = stats.teamsPowerplay,
+            latestGame = latestGame,
+            isEhl = true
+        )
+    }
+
     private fun get(url: String): String {
         val request = Request.Builder()
             .url(url)

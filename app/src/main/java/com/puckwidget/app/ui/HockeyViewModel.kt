@@ -82,6 +82,9 @@ class HockeyViewModel(application: Application) : AndroidViewModel(application) 
     private val _gameDetailState = MutableStateFlow(GameDetailUiState())
     val gameDetailState: StateFlow<GameDetailUiState> = _gameDetailState.asStateFlow()
 
+    private val _teamProfileState = MutableStateFlow(TeamProfileUiState())
+    val teamProfileState: StateFlow<TeamProfileUiState> = _teamProfileState.asStateFlow()
+
     val availableLeagues: List<LeagueId> = repository.availableLeagues()
 
     init {
@@ -154,10 +157,10 @@ class HockeyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun loadGameDetail(gameId: String) {
+    fun loadGameDetail(gameId: String, leagueId: LeagueId? = null) {
         viewModelScope.launch {
             _gameDetailState.value = GameDetailUiState(isLoading = true)
-            val league = prefsRepo.getPreferences().selectedLeague
+            val league = leagueId ?: prefsRepo.getPreferences().selectedLeague
             val detail = repository.loadGameDetail(gameId, league)
             if (detail != null) {
                 _gameDetailState.value = GameDetailUiState(isLoading = false, detail = detail)
@@ -165,6 +168,21 @@ class HockeyViewModel(application: Application) : AndroidViewModel(application) 
                 _gameDetailState.value = GameDetailUiState(
                     isLoading = false,
                     error = "Game details not found"
+                )
+            }
+        }
+    }
+
+    fun loadTeamProfile(leagueId: LeagueId, teamCode: String) {
+        viewModelScope.launch {
+            _teamProfileState.value = TeamProfileUiState(isLoading = true)
+            val profile = repository.loadTeamProfile(leagueId, teamCode)
+            if (profile != null) {
+                _teamProfileState.value = TeamProfileUiState(isLoading = false, profile = profile)
+            } else {
+                _teamProfileState.value = TeamProfileUiState(
+                    isLoading = false,
+                    error = "Unable to load profile for $teamCode"
                 )
             }
         }
@@ -187,3 +205,9 @@ class HockeyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 }
+
+data class TeamProfileUiState(
+    val isLoading: Boolean = true,
+    val profile: com.puckwidget.app.domain.model.TeamProfile? = null,
+    val error: String? = null
+)

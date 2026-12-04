@@ -394,3 +394,165 @@ data class LiveGameUpdate(
     val period: Int?,
     val periodClock: String?
 )
+
+enum class PlayerPositionGroup(val label: String) {
+    FORWARD("Forwards"),
+    DEFENSE("Defensemen"),
+    GOALIE("Goaltenders");
+
+    companion object {
+        fun fromPositionCode(raw: String?): PlayerPositionGroup {
+            val code = raw?.trim()?.uppercase().orEmpty()
+            return when {
+                code in setOf("G", "GK", "MV", "GOALIE", "STARTING_GOALIE") -> GOALIE
+                code in setOf("D", "LD", "RD", "P", "DEFENSE", "LEFT_DEFENSEMAN", "RIGHT_DEFENSEMAN", "SEVENTH_DEFENSEMAN") ||
+                    code.contains("DEF") -> DEFENSE
+                else -> FORWARD
+            }
+        }
+    }
+}
+
+data class LatestGamePlayerLine(
+    val gameLabel: String,
+    val lineNumber: Int? = null,
+    val roleLabel: String? = null,
+    val goals: Int = 0,
+    val assists: Int = 0,
+    val shots: Int? = null,
+    val plusMinus: Int? = null,
+    val toi: String? = null,
+    val hits: Int? = null
+)
+
+data class PlayerProfile(
+    val id: String,
+    val fullName: String,
+    val jerseyNumber: String? = null,
+    val positionCode: String = "F",
+    val positionGroup: PlayerPositionGroup = PlayerPositionGroup.fromPositionCode(positionCode),
+    val headshotUrl: String? = null,
+    val birthDate: String? = null,
+    val age: Int? = null,
+    val heightCm: Int? = null,
+    val weightKg: Int? = null,
+    val shootsCatches: String? = null,
+    val nationality: String? = null,
+    val captainRole: String? = null, // "C" or "A"
+    val isInjured: Boolean = false,
+    // Skater season stats
+    val gamesPlayed: Int = 0,
+    val goals: Int = 0,
+    val assists: Int = 0,
+    val points: Int = goals + assists,
+    val plusMinus: Int? = null,
+    val pim: Int? = null,
+    val powerPlayGoals: Int? = null,
+    val shorthandedGoals: Int? = null,
+    val gameWinningGoals: Int? = null,
+    val shotsOnGoal: Int? = null,
+    val shootingPct: Float? = null,
+    val hits: Int? = null,
+    val blockedShots: Int? = null,
+    val faceoffWinPct: Float? = null,
+    val avgToi: String? = null,
+    val pointsPerGame: Float? = null,
+    // Wisehockey tracking stats (EHL)
+    val topSpeedKmh: Float? = null,
+    val fastestShotKmh: Float? = null,
+    val skatedDistanceKm: Float? = null,
+    // Goalie season stats
+    val gamesStarted: Int? = null,
+    val wins: Int? = null,
+    val losses: Int? = null,
+    val otLosses: Int? = null,
+    val saves: Int? = null,
+    val goalsAgainst: Int? = null,
+    val shotsAgainst: Int? = null,
+    val savePct: Float? = null, // 0f..1f
+    val gaa: Float? = null,
+    val shutouts: Int? = null,
+    val minutesPlayed: String? = null,
+    // Latest game snapshot
+    val latestGame: LatestGamePlayerLine? = null
+) {
+    val isGoalie: Boolean
+        get() = positionGroup == PlayerPositionGroup.GOALIE
+
+    val shortLastName: String
+        get() = fullName.trim().substringAfterLast(' ', fullName.trim())
+
+    val avgToiSeconds: Int
+        get() = parseToiToSeconds(avgToi ?: latestGame?.toi)
+
+    companion object {
+        fun parseToiToSeconds(raw: String?): Int {
+            if (raw.isNullOrBlank()) return 0
+            val parts = raw.trim().split(":")
+            return when (parts.size) {
+                2 -> (parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0)
+                3 -> (parts[0].toIntOrNull() ?: 0) * 3600 + (parts[1].toIntOrNull() ?: 0) * 60 + (parts[2].toIntOrNull() ?: 0)
+                else -> 0
+            }
+        }
+    }
+}
+
+data class TeamStatMetric(
+    val key: String,
+    val label: String,
+    val value: String,
+    val subtitle: String? = null,
+    val leagueRank: Int? = null,
+    val leagueTeamCount: Int? = null,
+    val progressFraction: Float? = null
+)
+
+data class LineupSlot(
+    val positionLabel: String,
+    val player: PlayerProfile
+)
+
+data class LineupUnit(
+    val unitLabel: String,
+    val slots: List<LineupSlot>
+)
+
+data class TeamLineup(
+    val sourceLabel: String,
+    val isOfficialLines: Boolean,
+    val forwardLines: List<LineupUnit> = emptyList(),
+    val defensePairs: List<LineupUnit> = emptyList(),
+    val goalies: List<PlayerProfile> = emptyList(),
+    val extraSkaters: List<PlayerProfile> = emptyList()
+) {
+    val hasAnyLineup: Boolean
+        get() = forwardLines.isNotEmpty() || defensePairs.isNotEmpty() || goalies.isNotEmpty()
+}
+
+data class TeamInsight(
+    val category: String,
+    val headline: String,
+    val detail: String,
+    val isPositive: Boolean? = null
+)
+
+data class RemoteTeamProfilePayload(
+    val teamStats: List<TeamStatMetric> = emptyList(),
+    val players: List<PlayerProfile> = emptyList(),
+    val lineup: TeamLineup? = null
+)
+
+data class TeamProfile(
+    val team: HockeyTeam,
+    val standing: com.puckwidget.app.domain.LiveStandingRow?,
+    val leagueTeamCount: Int,
+    val teamStats: List<TeamStatMetric>,
+    val players: List<PlayerProfile>,
+    val lineup: TeamLineup?,
+    val form: com.puckwidget.app.domain.TeamFormSummary,
+    val recentGames: List<HockeyGame>,
+    val upcomingGames: List<HockeyGame>,
+    val insights: List<TeamInsight>
+)
+

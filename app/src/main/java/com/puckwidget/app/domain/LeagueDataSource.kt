@@ -9,6 +9,8 @@ import com.puckwidget.app.domain.model.SeasonSnapshot
 import com.puckwidget.app.domain.model.GoalTrackingReplay
 import com.puckwidget.app.domain.model.LeagueTrackingCapabilities
 import com.puckwidget.app.domain.model.PlayByPlayEvent
+import com.puckwidget.app.domain.model.RemoteTeamProfilePayload
+import com.puckwidget.app.domain.model.StandingRow
 
 /**
  * Pluggable data source contract for a hockey league.
@@ -36,6 +38,16 @@ interface LeagueDataSource {
         event: PlayByPlayEvent,
         baseGame: HockeyGame
     ): GoalTrackingReplay? = null
+
+    /**
+     * Fetches roster, player-specific season stats, league-ranked team total stats, and latest
+     * official/TOI-grouped lineup for a club's Team Profile screen.
+     */
+    suspend fun fetchTeamProfile(
+        teamCode: String,
+        latestGame: HockeyGame?,
+        allStandings: List<StandingRow>
+    ): RemoteTeamProfilePayload? = null
 }
 
 class LeagueDataSourceRegistry(

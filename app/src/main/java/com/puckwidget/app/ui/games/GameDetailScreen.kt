@@ -99,6 +99,7 @@ private val fullDateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d • 
 fun GameDetailScreen(
     state: GameDetailUiState,
     onRequestGoalReplay: (PlayByPlayEvent) -> Unit = {},
+    onTeamClick: (com.puckwidget.app.domain.model.LeagueId, String) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -159,7 +160,10 @@ fun GameDetailScreen(
                         .fillMaxSize()
                         .padding(padding)
                 ) {
-                    ScoreboardHeroCompact(detail = detail)
+                    ScoreboardHeroCompact(
+                        detail = detail,
+                        onTeamClick = onTeamClick
+                    )
 
                     PrimaryTabRow(selectedTabIndex = selectedTab) {
                         tabs.forEachIndexed { index, title ->
@@ -206,7 +210,10 @@ fun GameDetailScreen(
 }
 
 @Composable
-private fun ScoreboardHeroCompact(detail: GameDetail) {
+private fun ScoreboardHeroCompact(
+    detail: GameDetail,
+    onTeamClick: (com.puckwidget.app.domain.model.LeagueId, String) -> Unit
+) {
     val game = detail.game
     val formattedStart = Instant.ofEpochMilli(game.startTimeEpochMs)
         .atZone(ZoneId.systemDefault())
@@ -232,7 +239,11 @@ private fun ScoreboardHeroCompact(detail: GameDetail) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onTeamClick(game.leagueId, game.homeTeamCode) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     TeamLogoImage(
@@ -247,6 +258,11 @@ private fun ScoreboardHeroCompact(detail: GameDetail) {
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         maxLines = 1
+                    )
+                    Text(
+                        text = "Team profile ›",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -278,7 +294,11 @@ private fun ScoreboardHeroCompact(detail: GameDetail) {
                 }
 
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onTeamClick(game.leagueId, game.awayTeamCode) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     TeamLogoImage(
@@ -293,6 +313,11 @@ private fun ScoreboardHeroCompact(detail: GameDetail) {
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         maxLines = 1
+                    )
+                    Text(
+                        text = "Team profile ›",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

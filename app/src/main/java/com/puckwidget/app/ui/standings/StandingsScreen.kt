@@ -66,6 +66,7 @@ fun StandingsScreen(
     isRefreshing: Boolean,
     onSelectLeague: (com.puckwidget.app.domain.model.LeagueId) -> Unit,
     onRefresh: () -> Unit,
+    onTeamClick: (String) -> Unit,
     onToggleFavoriteTeam: (String) -> Unit
 ) {
     var showLiveMode by remember(liveStandings.isLiveActive) {
@@ -203,7 +204,8 @@ fun StandingsScreen(
                         StandingsRowCard(
                             item = item,
                             isFavorite = isFav,
-                            onClick = { onToggleFavoriteTeam(item.row.teamCode) }
+                            onClick = { onTeamClick(item.row.teamCode) },
+                            onToggleFavorite = { onToggleFavoriteTeam(item.row.teamCode) }
                         )
                     }
                     item {
@@ -265,7 +267,8 @@ private fun HeaderStatCell(label: String, width: androidx.compose.ui.unit.Dp) {
 private fun StandingsRowCard(
     item: LiveStandingRow,
     isFavorite: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit
 ) {
     val row = item.row
     val container = if (isFavorite) {
@@ -378,13 +381,21 @@ private fun StandingsRowCard(
                 color = if (item.isPlayingLive) LivePulseColor else MaterialTheme.colorScheme.primary
             )
 
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                contentDescription = if (isFavorite) "Favorite team" else "Set favorite team",
-                tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleFavorite),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                    contentDescription = if (isFavorite) "Favorite team" else "Set favorite team",
+                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

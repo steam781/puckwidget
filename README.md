@@ -29,6 +29,14 @@ Every widget adapts to Android 12+ **Material You Dynamic Color** (with a Nordic
 5. **Mini Score & Countdown Pill (`2×1` → `5×1`)**: Single-row strip with live score/clock or countdown to puck drop.
 6. **Playoff & Relegation Cutlines (`3×2` → `5×4`)**: Live race around Top 6 Quarterfinals, Play-In, and Relegation cutlines with point gaps.
 
+### 4-Tab Team Profile, Lineups & Player Stats (`v2.1.0`)
+Tap any club row in **Standings** (or tap either team in the **Match Center** scoreboard header) to open its full **Team Profile**:
+- **Overview & Insights**: Rank, record, Last-5 form, Home/Away splits, Offense/Defense league ranks, Special Teams (`PP%`, `PK%`), Faceoffs (`FO%`), Attendance (SHL), auto-generated team insights, and tappable upcoming/recent games.
+- **Lineup Depth Chart**: Visual hockey line cards (Forward Lines 1–4 `LW/C/RW`, Defense Pairs 1–3 `LD/RD`, Goalies) using official game lineups (SHL & Liiga) or TOI-ranked lines (NHL & EHL).
+- **Sortable Player Stats**: Skaters & Goalies leaderboards sortable by `PTS`, `G`, `A`, `+/-`, `SOG`, `TOI`, `PIM`, EHL `km/h`, `SV%`, `GAA`, `W`, and `SO`.
+- **Full Roster & Player Info Sheet**: Grouped club directory (`Forwards`, `Defensemen`, `Goaltenders`) with headshots (NHL & Liiga), jersey numbers, age, height, weight, shoots/catches, nationality, `C`/`A` & injury badges, plus a tappable **Player Detail Bottom Sheet**.
+- **Per-League Favorite Teams**: Save **1 independent favorite team per league** (via the ★ icon in Standings, Team Profile, or Widgets & Settings).
+
 ### 3-Tab Match Center (Companion App)
 - **After-Game Summary & Insights**: Period scoring grid, attendance, auto-generated match recap narrative, Form/Streak/Home-Away/H2H facts, Team Stats comparison, Goalie Matchup, and Top Performers.
 - **Interactive Rink Map & Net Heatmap**: IIHF (`60×30 m`) and NHL (`200×85 ft`) rinks, 5 distinct shot-outcome shapes (`Goal`, `Saved`, `Blocked`, `Wide`, `Post`), period/team/outcome filters, 12-player overlays, NHL passing arrows, and interactive EHL Goal-Cage Zone Heatmap.

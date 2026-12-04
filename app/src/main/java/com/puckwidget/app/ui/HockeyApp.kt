@@ -55,6 +55,7 @@ fun HockeyApp(
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val syncError by viewModel.syncError.collectAsStateWithLifecycle()
     val gameDetailState by viewModel.gameDetailState.collectAsStateWithLifecycle()
+    val teamProfileState by viewModel.teamProfileState.collectAsStateWithLifecycle()
 
     LaunchedEffect(deepLinkRoute) {
         if (!deepLinkRoute.isNullOrBlank()) {
@@ -124,6 +125,9 @@ fun HockeyApp(
                     isRefreshing = isRefreshing,
                     onSelectLeague = viewModel::setSelectedLeague,
                     onRefresh = viewModel::syncNow,
+                    onTeamClick = { teamCode ->
+                        navController.navigate("team/${preferences.selectedLeague.code}/$teamCode")
+                    },
                     onToggleFavoriteTeam = { code ->
                         val league = preferences.selectedLeague
                         val next = if (preferences.favoriteTeamFor(league).equals(code, ignoreCase = true)) {
@@ -166,6 +170,42 @@ fun HockeyApp(
                 GameDetailScreen(
                     state = gameDetailState,
                     onRequestGoalReplay = viewModel::loadGoalReplay,
+                    onTeamClick = { leagueId, teamCode ->
+                        navController.navigate("team/${leagueId.code}/$teamCode")
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = "team/{leagueCode}/{teamCode}",
+                arguments = listOf(
+                    navArgument("leagueCode") { type = NavType.StringType },
+                    navArgument("teamCode") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val leagueId = com.puckwidget.app.domain.model.LeagueId.fromCode(
+                    entry.arguments?.getString("leagueCode")
+                )
+                val teamCode = entry.arguments?.getString("teamCode").orEmpty()
+                LaunchedEffect(leagueId, teamCode) {
+                    if (teamCode.isNotBlank()) {
+                        viewModel.loadTeamProfile(leagueId, teamCode)
+                    }
+                }
+                val isFavorite = preferences.favoriteTeamFor(leagueId).equals(teamCode, ignoreCase = true)
+                com.puckwidget.app.ui.team.TeamProfileScreen(
+                    state = teamProfileState,
+                    isFavorite = isFavorite,
+                    onToggleFavorite = {
+                        viewModel.setFavoriteTeam(leagueId, if (isFavorite) null else teamCode)
+                    },
+                    onGameClick = { gameId ->
+                        navController.navigate("game/$gameId")
+                    },
+                    onRefresh = {
+                        viewModel.loadTeamProfile(leagueId, teamCode)
+                    },
                     onBack = { navController.popBackStack() }
                 )
             }

@@ -170,4 +170,103 @@ class HockeyRepository(
         val source = dataSourceRegistry.get(game.leagueId)
         return runCatching { source.fetchGoalReplay(game.id, event, game) }.getOrNull()
     }
+
+    suspend fun loadTeamProfile(
+        leagueId: LeagueId,
+        teamCode: String
+    ): com.puckwidget.app.domain.model.TeamProfile? {
+        val teams = localStore.getTeams(leagueId)
+        val standings = localStore.getStandings(leagueId)
+        val games = localStore.getGames(leagueId)
+        val nowMs = clockMs()
+
+        val liveStandings = com.puckwidget.app.domain.LiveStandingsCalculator.compute(standings, games)
+        val standingRow = liveStandings.rows.firstOrNull {
+            it.row.teamCode.equals(teamCode, ignoreCase = true)
+        }
+        val team = teams.firstOrNull { it.code.equals(teamCode, ignoreCase = true) }
+            ?: standingRow?.row?.let { row ->
+                HockeyTeam(
+                    id = row.teamCode,
+                    leagueId = leagueId,
+                    code = row.teamCode,
+                    shortName = row.shortName,
+                    fullName = row.teamName,
+                    logoUrl = row.logoUrl
+                )
+            }
+            ?: games.firstOrNull { it.involvesTeam(teamCode) }?.let { g ->
+                val isHome = g.homeTeamCode.equals(teamCode, ignoreCase = true)
+                val code = if (isHome) g.homeTeamCode else g.awayTeamCode
+                HockeyTeam(
+                    id = code,
+                    leagueId = leagueId,
+                    code = code,
+                    shortName = if (isHome) g.homeTeamName else g.awayTeamName,
+                    fullName = if (isHome) g.homeTeamName else g.awayTeamName,
+                    logoUrl = if (isHome) g.homeTeamLogoUrl else g.awayTeamLogoUrl
+                )
+            }
+            ?: return null
+
+        val teamGames = games.filter { it.involvesTeam(team.code) }
+        val recentGames = teamGames
+            .filter { it.status.isFinished }
+            .sortedByDescending { it.startTimeEpochMs }
+            .take(5)
+        val upcomingGames = teamGames
+            .filter { !it.status.isFinished }
+            .sortedBy { it.startTimeEpochMs }
+            .take(5)
+        val latestGame = teamGames
+            .filter { it.status.isLive || it.status.isFinished }
+            .maxByOrNull { it.startTimeEpochMs }
+
+        val form = com.puckwidget.app.domain.TeamFormCalculator.computeForm(
+            games = games,
+            teamCode = team.code,
+            nowEpochMs = nowMs,
+            lastN = 5,
+            upcomingN = 3
+        )
+
+        val remote = runCatching {
+            dataSourceRegistry.get(leagueId).fetchTeamProfile(
+                teamCode = team.code,
+                latestGame = latestGame,
+                allStandings = standings
+            )
+        }.getOrNull()
+
+        val scheduleMetrics = com.puckwidget.app.domain.TeamInsightsGenerator.buildScheduleMetrics(
+            teamCode = team.code,
+            allGames = games,
+            allStandings = standings
+        )
+        val combinedMetrics = (scheduleMetrics + remote?.teamStats.orEmpty())
+            .distinctBy { it.key }
+        val players = remote?.players.orEmpty()
+        val insights = com.puckwidget.app.domain.TeamInsightsGenerator.generate(
+            team = team,
+            standing = standingRow,
+            allStandings = standings,
+            allGames = games,
+            form = form,
+            teamStats = combinedMetrics,
+            players = players
+        )
+
+        return com.puckwidget.app.domain.model.TeamProfile(
+            team = team,
+            standing = standingRow,
+            leagueTeamCount = standings.size.coerceAtLeast(teams.size).coerceAtLeast(1),
+            teamStats = combinedMetrics,
+            players = players,
+            lineup = remote?.lineup,
+            form = form,
+            recentGames = recentGames,
+            upcomingGames = upcomingGames,
+            insights = insights
+        )
+    }
 }

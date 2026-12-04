@@ -109,6 +109,40 @@ class NhlLeagueDataSource(
         }.getOrNull()
     }
 
+    override suspend fun fetchTeamProfile(
+        teamCode: String,
+        latestGame: HockeyGame?,
+        allStandings: List<com.puckwidget.app.domain.model.StandingRow>
+    ): com.puckwidget.app.domain.model.RemoteTeamProfilePayload? = withContext(Dispatchers.IO) {
+        val code = teamCode.trim().uppercase()
+        coroutineScope {
+            val rosterD = async {
+                runCatching { get("$baseUrl/v1/roster/$code/current") }.getOrNull()
+            }
+            val statsD = async {
+                runCatching { get("$baseUrl/v1/club-stats/$code/now") }.getOrNull()
+            }
+            val boxscoreD = async {
+                latestGame?.id?.takeIf { it.isNotBlank() }?.let { gid ->
+                    runCatching { get("$baseUrl/v1/gamecenter/$gid/boxscore") }.getOrNull()
+                }
+            }
+            val rosterRaw = rosterD.await()
+            val statsRaw = statsD.await()
+            val boxscoreRaw = boxscoreD.await()
+            if (rosterRaw == null && statsRaw == null && boxscoreRaw == null) {
+                return@coroutineScope null
+            }
+            NhlTeamProfileParser.parseTeamProfile(
+                teamCode = code,
+                rosterJson = rosterRaw,
+                clubStatsJson = statsRaw,
+                latestBoxscoreJson = boxscoreRaw,
+                latestGame = latestGame
+            )
+        }
+    }
+
     private fun get(url: String, referer: String? = null): String {
         val builder = Request.Builder()
             .url(url)

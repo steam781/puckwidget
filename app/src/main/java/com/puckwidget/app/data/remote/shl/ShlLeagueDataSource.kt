@@ -33,6 +33,7 @@ class ShlLeagueDataSource(
         val filter = ShlParser.parseSeasonFilter(filterRaw)
         val active = filter.defaultSsgtFilter
         val ssgtUuid = filter.ssgtUuid
+        cachedSsgtUuid = ssgtUuid
 
         val scheduleUrl = "$baseUrl/api/sports-v2/game-schedule".toHttpUrl().newBuilder()
             .addQueryParameter("seasonUuid", active.season)
@@ -122,6 +123,86 @@ class ShlLeagueDataSource(
             }
         }
 
+    @Volatile
+    private var cachedSsgtUuid: String? = null
+
+    private data class CachedLeagueStats(
+        val fetchedAtMs: Long,
+        val playersSummary: String?,
+        val goalkeepersSummary: String?,
+        val teamsPowerplay: String?,
+        val teamsFaceoff: String?,
+        val teamsAttendance: String?
+    )
+
+    @Volatile
+    private var cachedLeagueStats: CachedLeagueStats? = null
+
+    override suspend fun fetchTeamProfile(
+        teamCode: String,
+        latestGame: HockeyGame?,
+        allStandings: List<com.puckwidget.app.domain.model.StandingRow>
+    ): com.puckwidget.app.domain.model.RemoteTeamProfilePayload? = withContext(Dispatchers.IO) {
+        val ssgt = cachedSsgtUuid ?: runCatching {
+            ShlParser.parseSeasonFilter(get("$baseUrl/api/sports-v2/season-series-game-types-filter")).ssgtUuid
+                .also { cachedSsgtUuid = it }
+        }.getOrNull() ?: return@withContext null
+
+        val now = clockMs()
+        val cached = cachedLeagueStats?.takeIf { now - it.fetchedAtMs < STATS_CACHE_TTL_MS }
+
+        coroutineScope {
+            val statsDeferred = async {
+                cached ?: coroutineScope {
+                    val playersD = async {
+                        runCatching { get("$baseUrl/api/statistics-v2/stats-info/players_summary?ssgtUuid=$ssgt&count=600") }.getOrNull()
+                    }
+                    val gkD = async {
+                        runCatching { get("$baseUrl/api/statistics-v2/stats-info/goalkeepers_summary?ssgtUuid=$ssgt&count=120") }.getOrNull()
+                    }
+                    val ppD = async {
+                        runCatching { get("$baseUrl/api/statistics-v2/stats-info/teams_powerplay?ssgtUuid=$ssgt&count=25") }.getOrNull()
+                    }
+                    val foD = async {
+                        runCatching { get("$baseUrl/api/statistics-v2/stats-info/teams_faceoff?ssgtUuid=$ssgt&count=25") }.getOrNull()
+                    }
+                    val attD = async {
+                        runCatching { get("$baseUrl/api/statistics-v2/stats-info/teams_attendance?ssgtUuid=$ssgt&count=25") }.getOrNull()
+                    }
+                    CachedLeagueStats(
+                        fetchedAtMs = now,
+                        playersSummary = playersD.await(),
+                        goalkeepersSummary = gkD.await(),
+                        teamsPowerplay = ppD.await(),
+                        teamsFaceoff = foD.await(),
+                        teamsAttendance = attD.await()
+                    ).also { cachedLeagueStats = it }
+                }
+            }
+
+            val boxscoreDeferred = async {
+                latestGame?.id?.takeIf { it.isNotBlank() }?.let { gid ->
+                    runCatching { get("$baseUrl/api/gameday/boxscore/$gid") }.getOrNull()
+                }
+            }
+
+            val stats = statsDeferred.await()
+            val boxscoreRaw = boxscoreDeferred.await()
+
+            SportalityTeamProfileParser.parseTeamProfile(
+                teamCode = teamCode,
+                playersSummaryJson = stats.playersSummary,
+                goalkeepersSummaryJson = stats.goalkeepersSummary,
+                teamsPowerplayJson = stats.teamsPowerplay,
+                teamsFaceoffJson = stats.teamsFaceoff,
+                teamsAttendanceJson = stats.teamsAttendance,
+                latestBoxscoreJson = boxscoreRaw,
+                latestGame = latestGame,
+                isEhl = false
+            )
+        }
+    }
+
     private fun get(url: String): String {
         val request = Request.Builder()
             .url(url)
@@ -138,6 +219,7 @@ class ShlLeagueDataSource(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://www.shl.se"
-        private const val USER_AGENT = "PuckWidget-Android/1.0"
+        private const val USER_AGENT = "PuckWidget-Android/2.0"
+        private const val STATS_CACHE_TTL_MS = 10 * 60_000L
     }
 }

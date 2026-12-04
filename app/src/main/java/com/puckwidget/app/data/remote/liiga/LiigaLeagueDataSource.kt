@@ -95,6 +95,45 @@ class LiigaLeagueDataSource(
             }
         }
 
+    @Volatile
+    private var cachedPlayersJson: Pair<Long, String>? = null
+
+    override suspend fun fetchTeamProfile(
+        teamCode: String,
+        latestGame: HockeyGame?,
+        allStandings: List<com.puckwidget.app.domain.model.StandingRow>
+    ): com.puckwidget.app.domain.model.RemoteTeamProfilePayload? = withContext(Dispatchers.IO) {
+        val season = currentSeasonEndYear()
+        val now = clockMs()
+        val cached = cachedPlayersJson?.takeIf { now - it.first < 10 * 60_000L }?.second
+
+        coroutineScope {
+            val playersD = async {
+                cached ?: runCatching {
+                    get("$baseUrl/players/stats/summed/$season/$season/runkosarja/false?dataType=basicStats&splitTeams=true")
+                }.getOrNull()?.also { fetched ->
+                    cachedPlayersJson = now to fetched
+                }
+            }
+            val latestGameD = async {
+                latestGame?.id?.takeIf { it.isNotBlank() }?.let { gid ->
+                    runCatching { get("$baseUrl/games/$season/$gid") }.getOrNull()
+                }
+            }
+            val playersRaw = playersD.await()
+            val latestGameRaw = latestGameD.await()
+            if (playersRaw == null && latestGameRaw == null) {
+                return@coroutineScope null
+            }
+            LiigaTeamProfileParser.parseTeamProfile(
+                teamCode = teamCode,
+                playersStatsJson = playersRaw,
+                latestGameDetailJson = latestGameRaw,
+                latestGame = latestGame
+            )
+        }
+    }
+
     private fun get(url: String): String {
         val request = Request.Builder()
             .url(url)
