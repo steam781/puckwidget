@@ -52,9 +52,9 @@ object ShlParser {
         return rows.mapIndexed { idx, row ->
             val rank = if (row.rank > 0) row.rank else idx + 1
             val info = row.info
-            val code = (info?.code?.takeIf { it.isNotBlank() }
+            val code = (info?.teamNames?.code?.takeIf { it.isNotBlank() }
+                ?: info?.code?.takeIf { it.isNotBlank() }
                 ?: info?.teamCode?.takeIf { it.isNotBlank() }
-                ?: info?.teamNames?.code?.takeIf { it.isNotBlank() }
                 ?: "SHL").trim()
             val fullName = (info?.siteDisplayName?.takeIf { it.isNotBlank() }
                 ?: info?.teamNames?.long?.takeIf { it.isNotBlank() }

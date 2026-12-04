@@ -259,7 +259,7 @@ class HockeyRepository(
         return com.puckwidget.app.domain.model.TeamProfile(
             team = team,
             standing = standingRow,
-            leagueTeamCount = standings.size.coerceAtLeast(teams.size).coerceAtLeast(1),
+            leagueTeamCount = if (standings.isNotEmpty()) standings.size else teams.size.coerceAtLeast(1),
             teamStats = combinedMetrics,
             players = players,
             lineup = remote?.lineup,

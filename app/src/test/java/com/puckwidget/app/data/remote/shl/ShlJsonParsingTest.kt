@@ -266,4 +266,44 @@ class ShlJsonParsingTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun parseStandingsAndSchedule_unifyBroadcastTeamCodesWithoutDuplicates() {
+        val standingsJson = """
+            [{
+              "stats": [
+                {
+                  "Rank": 1, "GP": 20, "W": 14, "OTW": 1, "L": 4, "OTL": 1, "G": 60, "GA": 40, "Diff": 20, "Points": 45,
+                  "info": {"code": "SAIK", "teamCode": "SAIK", "siteDisplayName": "Skellefteå AIK", "teamNames": {"code": "SKE", "short": "Skellefteå", "long": "Skellefteå AIK"}}
+                },
+                {
+                  "Rank": 9, "GP": 20, "W": 8, "OTW": 2, "L": 9, "OTL": 1, "G": 50, "GA": 52, "Diff": -2, "Points": 29,
+                  "info": {"code": "OHK", "teamCode": "OHK", "siteDisplayName": "Örebro Hockey", "teamNames": {"code": "ÖRE", "short": "Örebro", "long": "Örebro Hockey"}}
+                }
+              ]
+            }]
+        """.trimIndent()
+        val schedJson = """
+            {
+              "gameInfo": [{
+                "uuid": "g-saik-ohk",
+                "rawStartDateTime": "2026-12-03T18:00:00.000Z",
+                "state": "post-game",
+                "overtime": false, "shootout": false,
+                "homeTeamInfo": {"code": "SAIK", "names": {"code": "SKE", "short": "Skellefteå", "long": "Skellefteå AIK"}, "score": 4},
+                "awayTeamInfo": {"code": "OHK", "names": {"code": "ÖRE", "short": "Örebro", "long": "Örebro Hockey"}, "score": 2}
+              }]
+            }
+        """.trimIndent()
+
+        val standings = ShlParser.parseStandings(standingsJson)
+        val games = ShlParser.parseSchedule(schedJson)
+        val teams = ShlParser.extractTeams(games, standings)
+
+        assertEquals(listOf("SKE", "ÖRE"), standings.map { it.teamCode })
+        assertEquals("SKE", games[0].homeTeamCode)
+        assertEquals("ÖRE", games[0].awayTeamCode)
+        assertEquals(2, teams.size)
+    }
 }
+
