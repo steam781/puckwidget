@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and attach APK to (e.g. v1.0.0)"
+        description: "Release tag to build and attach APK to (e.g. v2.2.1)"
         required: true
-        default: "v1.0.0"
+        default: "v2.2.1"
 
 permissions:
   contents: write
@@ -40,20 +40,41 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests and build APK
+      - name: Decode release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Missing ANDROID_KEYSTORE_BASE64 secret!" >&2
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/puckwidget-release.jks"
+
+      - name: Run unit tests and build signed release APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/puckwidget-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon
 
-      - name: Prepare release APK asset
+      - name: Verify APK signature and prepare release asset
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "PuckWidget-${{ steps.meta.outputs.tag }}.apk"
-          ls -lh "PuckWidget-${{ steps.meta.outputs.tag }}.apk"
+          APK_OUT="PuckWidget-${{ steps.meta.outputs.tag }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
+          keytool -printcert -jarfile "$APK_OUT" | grep -E "Owner:|SHA256:"
+          ls -lh "$APK_OUT"
 
-      - name: Upload APK to GitHub Release
+      - name: Upload signed APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release upload "${{ steps.meta.outputs.tag }}" \
             "PuckWidget-${{ steps.meta.outputs.tag }}.apk" \
             --clobber
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/puckwidget-release.jks"
