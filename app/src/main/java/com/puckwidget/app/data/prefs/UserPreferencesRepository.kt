@@ -17,17 +17,25 @@ private val Context.puckDataStore: DataStore<Preferences> by preferencesDataStor
 
 data class UserPreferences(
     val selectedLeague: LeagueId = LeagueId.SHL,
-    val favoriteTeamCode: String? = null,
+    val favoriteTeamsByLeague: Map<LeagueId, String> = emptyMap(),
     val smartGamedayRefresh: Boolean = true,
     val lastSyncEpochMs: Long = 0L,
     val seasonLabel: String = "SHL"
-)
+) {
+    /** Favorite team code for the currently selected league, or null if none chosen for this league. */
+    val favoriteTeamCode: String?
+        get() = favoriteTeamsByLeague[selectedLeague]
+
+    /** Returns the saved favorite team code for [leagueId], or null if unset. */
+    fun favoriteTeamFor(leagueId: LeagueId): String? = favoriteTeamsByLeague[leagueId]
+}
 
 interface PreferencesStore {
     val preferencesFlow: Flow<UserPreferences>
     suspend fun getPreferences(): UserPreferences
     suspend fun setSelectedLeague(leagueId: LeagueId)
     suspend fun setFavoriteTeam(teamCode: String?)
+    suspend fun setFavoriteTeam(leagueId: LeagueId, teamCode: String?)
     suspend fun setSmartGamedayRefresh(enabled: Boolean)
     suspend fun updateSyncMetadata(syncedAtEpochMs: Long, seasonLabel: String)
     suspend fun getSpotlightTeamForWidget(appWidgetId: Int): String?
@@ -48,19 +56,35 @@ class UserPreferencesRepository(
 
     private object Keys {
         val SELECTED_LEAGUE = stringPreferencesKey("selected_league")
-        val FAVORITE_TEAM_CODE = stringPreferencesKey("favorite_team_code")
+        val LEGACY_FAVORITE_TEAM_CODE = stringPreferencesKey("favorite_team_code")
         val SMART_GAMEDAY_REFRESH = booleanPreferencesKey("smart_gameday_refresh")
         val LAST_SYNC_EPOCH_MS = longPreferencesKey("last_sync_epoch_ms")
         val SEASON_LABEL = stringPreferencesKey("season_label")
+        fun favoriteTeamForLeague(leagueId: LeagueId) =
+            stringPreferencesKey("favorite_team_code_${leagueId.code}")
         fun spotlightWidgetTeam(widgetId: Int) = stringPreferencesKey("spotlight_team_$widgetId")
         fun dashboardWidgetTab(widgetId: Int) = stringPreferencesKey("dashboard_tab_$widgetId")
         fun cutlineWidgetMode(widgetId: Int) = stringPreferencesKey("cutline_mode_$widgetId")
     }
 
     override val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
+        val favorites = buildMap {
+            for (league in LeagueId.entries) {
+                val perLeague = prefs[Keys.favoriteTeamForLeague(league)]?.takeIf { it.isNotBlank() }
+                if (perLeague != null) {
+                    put(league, perLeague)
+                } else if (league == LeagueId.SHL) {
+                    // Backward-compatible migration: v1.x stored a single SHL favorite under "favorite_team_code"
+                    val legacy = prefs[Keys.LEGACY_FAVORITE_TEAM_CODE]?.takeIf { it.isNotBlank() }
+                    if (legacy != null) {
+                        put(LeagueId.SHL, legacy)
+                    }
+                }
+            }
+        }
         UserPreferences(
             selectedLeague = LeagueId.fromCode(prefs[Keys.SELECTED_LEAGUE]),
-            favoriteTeamCode = prefs[Keys.FAVORITE_TEAM_CODE]?.takeIf { it.isNotBlank() },
+            favoriteTeamsByLeague = favorites,
             smartGamedayRefresh = prefs[Keys.SMART_GAMEDAY_REFRESH] ?: true,
             lastSyncEpochMs = prefs[Keys.LAST_SYNC_EPOCH_MS] ?: 0L,
             seasonLabel = prefs[Keys.SEASON_LABEL] ?: "SHL"
@@ -74,11 +98,21 @@ class UserPreferencesRepository(
     }
 
     override suspend fun setFavoriteTeam(teamCode: String?) {
+        val currentLeague = getPreferences().selectedLeague
+        setFavoriteTeam(currentLeague, teamCode)
+    }
+
+    override suspend fun setFavoriteTeam(leagueId: LeagueId, teamCode: String?) {
         dataStore.edit { prefs ->
+            val key = Keys.favoriteTeamForLeague(leagueId)
             if (teamCode.isNullOrBlank()) {
-                prefs.remove(Keys.FAVORITE_TEAM_CODE)
+                prefs.remove(key)
             } else {
-                prefs[Keys.FAVORITE_TEAM_CODE] = teamCode.trim().uppercase()
+                prefs[key] = teamCode.trim().uppercase()
+            }
+            if (leagueId == LeagueId.SHL) {
+                // Remove legacy global key once SHL has been explicitly updated or cleared
+                prefs.remove(Keys.LEGACY_FAVORITE_TEAM_CODE)
             }
         }
     }

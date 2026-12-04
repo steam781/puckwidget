@@ -125,12 +125,13 @@ fun HockeyApp(
                     onSelectLeague = viewModel::setSelectedLeague,
                     onRefresh = viewModel::syncNow,
                     onToggleFavoriteTeam = { code ->
-                        val next = if (preferences.favoriteTeamCode.equals(code, ignoreCase = true)) {
+                        val league = preferences.selectedLeague
+                        val next = if (preferences.favoriteTeamFor(league).equals(code, ignoreCase = true)) {
                             null
                         } else {
                             code
                         }
-                        viewModel.setFavoriteTeam(next)
+                        viewModel.setFavoriteTeam(league, next)
                     }
                 )
             }
@@ -143,7 +144,9 @@ fun HockeyApp(
                     preferences = preferences,
                     availableLeagues = viewModel.availableLeagues,
                     isRefreshing = isRefreshing,
-                    onSelectFavoriteTeam = viewModel::setFavoriteTeam,
+                    onSelectFavoriteTeam = { code ->
+                        viewModel.setFavoriteTeam(preferences.selectedLeague, code)
+                    },
                     onSelectLeague = viewModel::setSelectedLeague,
                     onToggleSmartRefresh = viewModel::setSmartGamedayRefresh,
                     onSyncNow = viewModel::syncNow

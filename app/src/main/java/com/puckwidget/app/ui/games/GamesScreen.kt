@@ -74,8 +74,9 @@ fun GamesScreen(
 ) {
     val zoneId = remember { ZoneId.systemDefault() }
     val nowMs = System.currentTimeMillis()
+    val activeFavoriteTeam = preferences.favoriteTeamCode
 
-    val filteredGames = remember(games, selectedFilter, preferences.favoriteTeamCode) {
+    val filteredGames = remember(games, selectedFilter, activeFavoriteTeam) {
         when (selectedFilter) {
             GamesFilter.MATCHDAY -> {
                 MatchdaySelector.selectWidgetGames(games, nowMs, zoneId).games
@@ -87,9 +88,8 @@ fun GamesScreen(
                 games.filter { it.status.isFinished }.sortedByDescending { it.startTimeEpochMs }
             }
             GamesFilter.MY_TEAM -> {
-                val fav = preferences.favoriteTeamCode
-                if (fav.isNullOrBlank()) emptyList()
-                else games.filter { it.involvesTeam(fav) }.sortedBy { it.startTimeEpochMs }
+                if (activeFavoriteTeam.isNullOrBlank()) emptyList()
+                else games.filter { it.involvesTeam(activeFavoriteTeam) }.sortedBy { it.startTimeEpochMs }
             }
         }
     }
@@ -154,8 +154,8 @@ fun GamesScreen(
                     selected = filter == selectedFilter,
                     onClick = { onSelectFilter(filter) },
                     label = {
-                        val label = if (filter == GamesFilter.MY_TEAM && preferences.favoriteTeamCode != null) {
-                            preferences.favoriteTeamCode
+                        val label = if (filter == GamesFilter.MY_TEAM && activeFavoriteTeam != null) {
+                            activeFavoriteTeam
                         } else {
                             filter.label
                         }
@@ -196,7 +196,7 @@ fun GamesScreen(
                 ) {
                     val emptyText = when {
                         selectedFilter == GamesFilter.MY_TEAM && preferences.favoriteTeamCode == null ->
-                            "Select a favorite team in Standings or Widgets & Settings to filter your club's schedule."
+                            "Select a favorite ${preferences.selectedLeague.displayName} team in Standings or Widgets & Settings to filter your club's schedule."
                         isRefreshing -> "Loading ${preferences.selectedLeague.displayName} schedule…"
                         else -> "No games found. Pull down to refresh."
                     }
@@ -270,8 +270,8 @@ fun GamesScreen(
                             DateSectionHeader(date = date, zoneId = zoneId)
                         }
                         items(dayGames, key = { it.id }) { game ->
-                            val isFav = preferences.favoriteTeamCode != null &&
-                                game.involvesTeam(preferences.favoriteTeamCode)
+                            val isFav = activeFavoriteTeam != null &&
+                                game.involvesTeam(activeFavoriteTeam)
                             GameCard(
                                 game = game,
                                 isFavorite = isFav,

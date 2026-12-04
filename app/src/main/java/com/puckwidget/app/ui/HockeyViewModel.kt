@@ -120,14 +120,22 @@ class HockeyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setFavoriteTeam(teamCode: String?) {
+        setFavoriteTeam(preferences.value.selectedLeague, teamCode)
+    }
+
+    fun setFavoriteTeam(leagueId: LeagueId, teamCode: String?) {
         viewModelScope.launch {
-            prefsRepo.setFavoriteTeam(teamCode)
+            prefsRepo.setFavoriteTeam(leagueId, teamCode)
             WidgetUpdater.updateAllWidgets(getApplication())
         }
     }
 
     fun setSelectedLeague(leagueId: LeagueId) {
         viewModelScope.launch {
+            val currentPrefs = prefsRepo.getPreferences()
+            if (_selectedFilter.value == GamesFilter.MY_TEAM && currentPrefs.favoriteTeamFor(leagueId) == null) {
+                _selectedFilter.value = GamesFilter.MATCHDAY
+            }
             prefsRepo.setSelectedLeague(leagueId)
             syncNow()
         }

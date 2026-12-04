@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +34,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -308,12 +310,14 @@ fun WidgetsSettingsScreen(
                                 Spacer(Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = "Favorite Team",
+                                        text = "Favorite Team (${preferences.selectedLeague.displayName})",
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = favoriteTeam?.fullName ?: "None selected (tap to choose)",
+                                        text = favoriteTeam?.fullName
+                                            ?: preferences.favoriteTeamCode
+                                            ?: "None selected (tap to choose)",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -328,6 +332,32 @@ fun WidgetsSettingsScreen(
                             }
                         }
 
+                        if (preferences.favoriteTeamsByLeague.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(
+                                    availableLeagues.filter { preferences.favoriteTeamFor(it) != null },
+                                    key = { it.code }
+                                ) { league ->
+                                    val code = preferences.favoriteTeamFor(league).orEmpty()
+                                    FilterChip(
+                                        selected = league == preferences.selectedLeague,
+                                        onClick = {
+                                            if (league != preferences.selectedLeague) {
+                                                onSelectLeague(league)
+                                            } else {
+                                                showTeamPicker = true
+                                            }
+                                        },
+                                        label = { Text("${league.displayName}: $code") }
+                                    )
+                                }
+                            }
+                        }
+
                         HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -337,8 +367,8 @@ fun WidgetsSettingsScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                availableLeagues.forEach { league ->
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(availableLeagues, key = { it.code }) { league ->
                                     val selected = league == preferences.selectedLeague
                                     FilledTonalButton(
                                         onClick = { onSelectLeague(league) },
@@ -357,7 +387,7 @@ fun WidgetsSettingsScreen(
                                 }
                             }
                             Text(
-                                text = "Built on a modular LeagueDataSource layer ready for HockeyAllsvenskan, SDHL, NHL, and Liiga.",
+                                text = "You can save 1 favorite team per league — switching leagues automatically updates your team filter and widgets.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 6.dp)
@@ -440,7 +470,7 @@ fun WidgetsSettingsScreen(
     if (showTeamPicker) {
         AlertDialog(
             onDismissRequest = { showTeamPicker = false },
-            title = { Text("Choose Favorite Team") },
+            title = { Text("Choose ${preferences.selectedLeague.displayName} Favorite Team") },
             text = {
                 LazyColumn(modifier = Modifier.height(340.dp)) {
                     item {

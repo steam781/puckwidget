@@ -65,7 +65,12 @@ class HockeyRepositoryTest {
             state.value = state.value.copy(selectedLeague = leagueId)
         }
         override suspend fun setFavoriteTeam(teamCode: String?) {
-            state.value = state.value.copy(favoriteTeamCode = teamCode)
+            setFavoriteTeam(state.value.selectedLeague, teamCode)
+        }
+        override suspend fun setFavoriteTeam(leagueId: LeagueId, teamCode: String?) {
+            val next = state.value.favoriteTeamsByLeague.toMutableMap()
+            if (teamCode.isNullOrBlank()) next.remove(leagueId) else next[leagueId] = teamCode.uppercase()
+            state.value = state.value.copy(favoriteTeamsByLeague = next)
         }
         override suspend fun setSmartGamedayRefresh(enabled: Boolean) {
             state.value = state.value.copy(smartGamedayRefresh = enabled)

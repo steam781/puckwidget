@@ -74,7 +74,12 @@ class MiniScoreWidget : GlanceAppWidget() {
         val liveStandings = LiveStandingsCalculator.compute(officialStandings, games)
         val nowMs = System.currentTimeMillis()
 
-        val teamCode = container.preferencesRepository.getSpotlightTeamForWidget(appWidgetId)
+        val configuredTeam = container.preferencesRepository.getSpotlightTeamForWidget(appWidgetId)
+        val configuredBelongsToLeague = configuredTeam != null && (
+            liveStandings.rows.any { it.row.teamCode.equals(configuredTeam, ignoreCase = true) } ||
+                games.any { it.involvesTeam(configuredTeam) }
+            )
+        val teamCode = (if (configuredBelongsToLeague) configuredTeam else null)
             ?: prefs.favoriteTeamCode
             ?: liveStandings.rows.firstOrNull()?.row?.teamCode
 
