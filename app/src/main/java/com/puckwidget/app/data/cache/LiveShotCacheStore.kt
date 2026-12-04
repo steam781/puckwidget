@@ -10,11 +10,16 @@ import com.puckwidget.app.domain.model.PlayEventType
 import com.puckwidget.app.domain.model.RinkStandard
 import com.puckwidget.app.domain.model.ShotOutcome
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 @Serializable
 data class CachedGoalCageTarget(
@@ -133,16 +138,47 @@ class LiveShotCacheStore(
         ignoreUnknownKeys = true
         encodeDefaults = false
     }
+    private val memorySnapshots = ConcurrentHashMap<String, CachedLiveShotSnapshot>()
+    private val memoryLeagueGames = ConcurrentHashMap<LeagueId, List<com.puckwidget.app.domain.model.HockeyGame>>()
+    private val versionCounter = AtomicLong(0L)
+    private val _updatesFlow = MutableStateFlow(0L)
+    val updatesFlow: StateFlow<Long> = _updatesFlow.asStateFlow()
 
-    suspend fun get(leagueId: LeagueId, gameId: String): CachedLiveShotSnapshot? =
-        withContext(Dispatchers.IO) {
+    fun notifyUpdated() {
+        _updatesFlow.value = versionCounter.incrementAndGet()
+    }
+
+    fun putLeagueGames(leagueId: LeagueId, games: List<com.puckwidget.app.domain.model.HockeyGame>) {
+        memoryLeagueGames[leagueId] = games
+    }
+
+    fun getLeagueGamesInMemory(leagueId: LeagueId): List<com.puckwidget.app.domain.model.HockeyGame> =
+        memoryLeagueGames[leagueId].orEmpty()
+
+    fun getInMemory(leagueId: LeagueId, gameId: String): CachedLiveShotSnapshot? =
+        memorySnapshots[memoryKey(leagueId, gameId)]
+
+    fun cachedGameIdsInMemory(leagueId: LeagueId): Set<String> {
+        val prefix = "${leagueId.code.lowercase()}:"
+        return memorySnapshots.entries
+            .filter { it.key.startsWith(prefix) && it.value.shots.isNotEmpty() }
+            .map { it.value.gameId }
+            .toSet()
+    }
+
+    suspend fun get(leagueId: LeagueId, gameId: String): CachedLiveShotSnapshot? {
+        memorySnapshots[memoryKey(leagueId, gameId)]?.let { return it }
+        return withContext(Dispatchers.IO) {
             val file = fileFor(leagueId, gameId)
             if (!file.exists() || file.length() == 0L) return@withContext null
             runCatching {
                 file.setLastModified(System.currentTimeMillis())
                 json.decodeFromString<CachedLiveShotSnapshot>(file.readText(Charsets.UTF_8))
-            }.getOrNull()
+            }.getOrNull()?.also { snap ->
+                memorySnapshots[memoryKey(leagueId, gameId)] = snap
+            }
         }
+    }
 
     suspend fun putFromDetail(detail: GameDetail, fetchedAtEpochMs: Long = System.currentTimeMillis()): CachedLiveShotSnapshot =
         withContext(Dispatchers.IO) {
@@ -202,11 +238,13 @@ class LiveShotCacheStore(
                 periodClock = detail.game.periodClock,
                 shots = shotEvents
             )
+            memorySnapshots[memoryKey(detail.game.leagueId, detail.game.id)] = snapshot
             runCatching {
                 val file = fileFor(detail.game.leagueId, detail.game.id)
                 file.writeText(json.encodeToString(snapshot), Charsets.UTF_8)
                 evictIfNeeded()
             }
+            notifyUpdated()
             snapshot
         }
 
@@ -215,16 +253,21 @@ class LiveShotCacheStore(
         val files = cacheDir.listFiles()?.filter { it.name.startsWith(prefix) && it.name.endsWith(".json") }
             .orEmpty()
         buildSet {
+            addAll(cachedGameIdsInMemory(leagueId))
             for (file in files) {
                 val snap = runCatching {
                     json.decodeFromString<CachedLiveShotSnapshot>(file.readText(Charsets.UTF_8))
                 }.getOrNull()
                 if (snap != null && snap.shots.isNotEmpty()) {
+                    memorySnapshots[memoryKey(leagueId, snap.gameId)] = snap
                     add(snap.gameId)
                 }
             }
         }
     }
+
+    private fun memoryKey(leagueId: LeagueId, gameId: String): String =
+        "${leagueId.code.lowercase()}:$gameId"
 
     private fun evictIfNeeded() {
         val files = cacheDir.listFiles()?.toList().orEmpty()

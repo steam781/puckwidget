@@ -476,15 +476,29 @@ object WidgetShotFrameRenderer {
         val originRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accent
             style = Paint.Style.STROKE
-            strokeWidth = if (spec.index == 0) 2.2f else 1.4f
-            alpha = if (spec.index == 0) 255 else 170
+            strokeWidth = if (spec.index == 0) 2.4f else 1.5f
+            alpha = if (spec.index == 0) 255 else 185
         }
-        canvas.drawCircle(sx, sy, if (spec.index == 0) 8.5f else 4.2f, originRing)
+        canvas.drawCircle(sx, sy, if (spec.index == 0) 9.5f else 4.5f, originRing)
         val originDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accent
-            alpha = 230
+            alpha = 240
         }
-        canvas.drawCircle(sx, sy, 3.0f, originDot)
+        canvas.drawCircle(sx, sy, if (spec.index == 0) 4.2f else 3.2f, originDot)
+
+        // Dashed trajectory preview (Frame 0) or full-rink recap line (Frame 5)
+        if (spec.showFullTrajectoryLine) {
+            val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accent
+                alpha = if (spec.index == 0) 150 else 225
+                strokeWidth = if (spec.index == 0) 1.6f else 2.4f
+                style = Paint.Style.STROKE
+                if (spec.index == 0) {
+                    pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
+                }
+            }
+            canvas.drawLine(sx, sy, ex, ey, guidePaint)
+        }
 
         // Puck flight trail + glowing puck
         val curX = lerp(sx, ex, spec.puckProgress)
@@ -494,11 +508,11 @@ object WidgetShotFrameRenderer {
             val tx = lerp(sx, ex, trailStartT)
             val ty = lerp(sy, ey, trailStartT)
             val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                strokeWidth = 3.0f
+                strokeWidth = 3.2f
                 strokeCap = Paint.Cap.ROUND
                 shader = LinearGradient(
                     tx, ty, curX, curY,
-                    Color.argb(30, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                    Color.argb(40, Color.red(accent), Color.green(accent), Color.blue(accent)),
                     accent,
                     Shader.TileMode.CLAMP
                 )
@@ -508,21 +522,21 @@ object WidgetShotFrameRenderer {
             // Glowing puck
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accent
-                alpha = 185
+                alpha = 200
             }
-            canvas.drawCircle(curX, curY, 4.6f, haloPaint)
+            canvas.drawCircle(curX, curY, 5.0f, haloPaint)
 
             val puckCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#0B1117")
             }
-            canvas.drawCircle(curX, curY, 2.7f, puckCore)
+            canvas.drawCircle(curX, curY, 3.0f, puckCore)
 
             val puckRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 style = Paint.Style.STROKE
-                strokeWidth = 0.9f
+                strokeWidth = 1.0f
             }
-            canvas.drawCircle(curX, curY, 2.7f, puckRim)
+            canvas.drawCircle(curX, curY, 3.0f, puckRim)
         }
 
         // Crease impact starburst / shockwave

@@ -1,10 +1,13 @@
 package com.puckwidget.app.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -12,6 +15,8 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
@@ -20,6 +25,7 @@ import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LocalAppWidgetOptions
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
@@ -33,6 +39,7 @@ import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.ColumnScope
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
@@ -85,6 +92,10 @@ private val FastLiveActiveColorProvider: ColorProvider = DayNightColorProvider(
     day = Color(0xFFDC2626),
     night = Color(0xFFEF4444)
 )
+private val RinkCanvasBgColorProvider: ColorProvider = DayNightColorProvider(
+    day = Color(0xFFE8F2FC),
+    night = Color(0xFF0D1826)
+)
 
 private val STEP_DELTA_KEY = ActionParameters.Key<Int>("step_delta")
 private val SELECT_EVENT_ID_KEY = ActionParameters.Key<String>("select_event_id")
@@ -103,112 +114,166 @@ private data class LiveShotRenderData(
 
 class LiveShotWidget : GlanceAppWidget() {
 
-    override val sizeMode: SizeMode = SizeMode.Exact
+    /**
+     * SizeMode.Single builds exactly ONE RemoteViews tree for the widget's current resized
+     * dimensions instead of 2-4 duplicate trees (portrait + landscape), keeping total
+     * RGB_565 ViewFlipper Binder payload safely under ~380 KB so button taps & resizes never drop.
+     */
+    override val sizeMode: SizeMode = SizeMode.Single
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = context.appContainer
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
-        val prefs = container.preferencesRepository.getPreferences()
-        val league = container.preferencesRepository.getLeagueForWidget(appWidgetId) ?: prefs.selectedLeague
-        val pinnedTeam = container.preferencesRepository.getSpotlightTeamForWidget(appWidgetId)
-        val favoriteTeam = prefs.favoriteTeamFor(league)
-        val widgetState = container.preferencesRepository.getLiveShotWidgetState(appWidgetId)
-        val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+        val initialPrefs = container.preferencesRepository.getPreferences()
+        val initialWidgetLeague = container.preferencesRepository.getLeagueForWidget(appWidgetId)
+        val initialLeague = initialWidgetLeague ?: initialPrefs.selectedLeague
+        val initialPinnedTeam = container.preferencesRepository.getSpotlightTeamForWidget(appWidgetId)
+        val initialWidgetState = container.preferencesRepository.getLiveShotWidgetState(appWidgetId)
 
-        var games = container.repository.getGamesSnapshot(league)
+        // Hydrate games & target shot snapshot into in-memory cache before starting reactive content
+        var games = container.repository.getGamesSnapshot(initialLeague)
         if (games.isEmpty()) {
-            runCatching { container.repository.syncLeague(league) }
-            games = container.repository.getGamesSnapshot(league)
+            runCatching { container.repository.syncLeague(initialLeague) }
+            games = container.repository.getGamesSnapshot(initialLeague)
         }
+        container.liveShotCacheStore.putLeagueGames(initialLeague, games)
 
-        val cachedIds = container.liveShotCacheStore.cachedGameIdsWithShots(league)
-        val pick = LiveShotSelector.selectTargetGame(
+        val cachedIds = container.liveShotCacheStore.cachedGameIdsWithShots(initialLeague)
+        val initialPick = LiveShotSelector.selectTargetGame(
             games = games,
-            pinnedTeamCode = pinnedTeam,
-            favoriteTeamCode = favoriteTeam,
+            pinnedTeamCode = initialPinnedTeam,
+            favoriteTeamCode = initialPrefs.favoriteTeamFor(initialLeague),
             cachedGameIdsWithShots = cachedIds
         )
-
-        val targetGame = pick?.game
-        var snapshot = if (targetGame != null) {
-            container.liveShotCacheStore.get(league, targetGame.id)
-        } else {
-            null
-        }
-
-        // On first render (e.g., right after pinning), hydrate shot data on demand if live or finished
-        if (targetGame != null &&
-            (targetGame.status.isLive || targetGame.status.isFinished) &&
-            (snapshot == null || (snapshot.shots.isEmpty() && !snapshot.isFinished))
-        ) {
-            val detail = runCatching {
-                container.repository.loadGameDetail(targetGame.id, league)
-            }.getOrNull()
-            if (detail != null) {
-                snapshot = container.liveShotCacheStore.putFromDetail(detail)
+        val initialGame = initialPick?.game
+        if (initialGame != null) {
+            var snap = container.liveShotCacheStore.get(initialLeague, initialGame.id)
+            if ((initialGame.status.isLive || initialGame.status.isFinished) &&
+                (snap == null || (snap.shots.isEmpty() && !snap.isFinished))
+            ) {
+                val detail = runCatching {
+                    container.repository.loadGameDetail(initialGame.id, initialLeague)
+                }.getOrNull()
+                if (detail != null) {
+                    snap = container.liveShotCacheStore.putFromDetail(detail)
+                }
             }
-        }
-
-        val events = snapshot?.toPlayByPlayEvents().orEmpty()
-        val isSameGame = targetGame != null && targetGame.id == widgetState.lastSeenGameId
-        val effectiveLastCount = if (isSameGame) widgetState.lastSeenShotCount else -1
-        val effectiveSelectedId = if (isSameGame) widgetState.selectedEventId else null
-
-        val shotState = LiveShotSelector.resolveShotState(
-            events = events,
-            filterMode = widgetState.filterMode,
-            selectedEventId = effectiveSelectedId,
-            lastSeenShotCount = effectiveLastCount,
-            isLive = targetGame?.status?.isLive == true
-        )
-
-        // Persist updated tracking watermark so auto-snap only fires when brand-new shots arrive
-        if (targetGame != null &&
-            (targetGame.id != widgetState.lastSeenGameId ||
-                shotState.allShots.size != widgetState.lastSeenShotCount ||
-                shotState.selectedShot?.id != widgetState.selectedEventId)
-        ) {
-            container.preferencesRepository.updateLiveShotWidgetState(appWidgetId) { cur ->
-                cur.copy(
-                    lastSeenGameId = targetGame.id,
-                    lastSeenShotCount = shotState.allShots.size,
-                    selectedEventId = shotState.selectedShot?.id
+            if (snap != null && initialGame.id != initialWidgetState.lastSeenGameId) {
+                val resolved = LiveShotSelector.resolveShotState(
+                    events = snap.toPlayByPlayEvents(),
+                    filterMode = initialWidgetState.filterMode,
+                    selectedEventId = null,
+                    lastSeenShotCount = -1,
+                    isLive = initialGame.status.isLive
                 )
+                container.preferencesRepository.updateLiveShotWidgetState(appWidgetId) { cur ->
+                    cur.copy(
+                        lastSeenGameId = initialGame.id,
+                        lastSeenShotCount = resolved.allShots.size,
+                        selectedEventId = resolved.selectedShot?.id
+                    )
+                }
             }
         }
-
-        val effectiveWidgetState = widgetState.copy(
-            lastSeenGameId = targetGame?.id,
-            lastSeenShotCount = shotState.allShots.size,
-            selectedEventId = shotState.selectedShot?.id
-        )
-
-        val homeLogo = targetGame?.let { container.teamLogoCache.loadWidgetBitmap(it.homeTeamCode, league.code) }
-        val awayLogo = targetGame?.let { container.teamLogoCache.loadWidgetBitmap(it.awayTeamCode, league.code) }
-
-        val renderData = LiveShotRenderData(
-            league = league,
-            game = targetGame,
-            gameReason = pick?.reason,
-            rinkStandard = snapshot?.resolveRinkStandard() ?: league.rinkStandard,
-            shotState = shotState,
-            widgetState = effectiveWidgetState,
-            homeLogo = homeLogo,
-            awayLogo = awayLogo,
-            isDark = isDark
-        )
 
         provideContent {
+            // Observe live DataStore & cache Flows INSIDE provideContent so every button tap
+            // recomposes immediately within the active Glance session (<50ms response!).
+            val prefs by container.preferencesRepository.preferencesFlow
+                .collectAsState(initial = initialPrefs)
+            val widgetLeague by container.preferencesRepository.observeWidgetLeague(appWidgetId)
+                .collectAsState(initial = initialWidgetLeague)
+            val pinnedTeam by container.preferencesRepository.observeSpotlightTeamForWidget(appWidgetId)
+                .collectAsState(initial = initialPinnedTeam)
+            val widgetState by container.preferencesRepository.observeLiveShotWidgetState(appWidgetId)
+                .collectAsState(initial = initialWidgetState)
+            val cacheVersion by container.liveShotCacheStore.updatesFlow.collectAsState()
+            // Read cacheVersion to subscribe to live shot cache updates
+            @Suppress("UNUSED_EXPRESSION")
+            cacheVersion
+
+            val activeLeague = widgetLeague ?: prefs.selectedLeague
+            val leagueGames = container.liveShotCacheStore.getLeagueGamesInMemory(activeLeague)
+            val memCachedIds = container.liveShotCacheStore.cachedGameIdsInMemory(activeLeague)
+            val pick = LiveShotSelector.selectTargetGame(
+                games = leagueGames,
+                pinnedTeamCode = pinnedTeam,
+                favoriteTeamCode = prefs.favoriteTeamFor(activeLeague),
+                cachedGameIdsWithShots = memCachedIds
+            )
+            val targetGame = pick?.game
+            val snapshot = targetGame?.let {
+                container.liveShotCacheStore.getInMemory(activeLeague, it.id)
+            }
+
+            val events = snapshot?.toPlayByPlayEvents().orEmpty()
+            val isSameGame = targetGame != null &&
+                (widgetState.lastSeenGameId == null || targetGame.id == widgetState.lastSeenGameId)
+            val effectiveSelectedId = if (isSameGame) widgetState.selectedEventId else null
+            val effectiveLastCount = if (isSameGame && widgetState.lastSeenGameId != null) {
+                widgetState.lastSeenShotCount
+            } else {
+                events.size
+            }
+
+            val shotState = LiveShotSelector.resolveShotState(
+                events = events,
+                filterMode = widgetState.filterMode,
+                selectedEventId = effectiveSelectedId,
+                lastSeenShotCount = effectiveLastCount,
+                isLive = targetGame?.status?.isLive == true
+            )
+
+            val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            val homeLogo = targetGame?.let {
+                container.teamLogoCache.loadWidgetBitmap(it.homeTeamCode, activeLeague.code)
+            }
+            val awayLogo = targetGame?.let {
+                container.teamLogoCache.loadWidgetBitmap(it.awayTeamCode, activeLeague.code)
+            }
+
+            val renderData = LiveShotRenderData(
+                league = activeLeague,
+                game = targetGame,
+                gameReason = pick?.reason,
+                rinkStandard = snapshot?.resolveRinkStandard() ?: activeLeague.rinkStandard,
+                shotState = shotState,
+                widgetState = widgetState,
+                homeLogo = homeLogo,
+                awayLogo = awayLogo,
+                isDark = isDark
+            )
+
+            val resolvedSize = resolveWidgetSize(LocalSize.current, LocalAppWidgetOptions.current)
+
             PuckGlanceTheme {
                 LiveShotWidgetContent(
                     context = context,
-                    size = LocalSize.current,
+                    size = resolvedSize,
                     data = renderData
                 )
             }
         }
     }
+}
+
+private fun resolveWidgetSize(localSize: DpSize, options: android.os.Bundle): DpSize {
+    val optMinW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+    val optMaxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+    val optMinH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+    val w = when {
+        optMinW > 0 -> optMinW.dp
+        localSize.width.value > 1f -> localSize.width
+        else -> 280.dp
+    }
+    val h = when {
+        optMaxH > 0 -> optMaxH.dp
+        optMinH > 0 -> optMinH.dp
+        localSize.height.value > 1f -> localSize.height
+        else -> 200.dp
+    }
+    return DpSize(w, h)
 }
 
 @Composable
@@ -248,6 +313,7 @@ private fun LiveShotWidgetContent(
             return@Column
         }
 
+        val showFullHub = size.height.value >= 290f && sizeClass.isWide
         when {
             // Tier 1 — Compact (2×2)
             sizeClass.isCompactWidth && !sizeClass.isMediumOrTaller -> {
@@ -257,11 +323,11 @@ private fun LiveShotWidgetContent(
             sizeClass.isWide && !sizeClass.isMediumOrTaller -> {
                 Tier2WideSplitContent(context = context, game = game, data = data, sizeClass = sizeClass)
             }
-            // Tier 4 — Full Match Shot Hub (4×4 / 5×5)
-            sizeClass.isTall -> {
+            // Tier 4 — Full Match Shot Hub (4×4 / 5×5 with room for ticker)
+            showFullHub -> {
                 Tier4FullHubContent(context = context, game = game, data = data, sizeClass = sizeClass)
             }
-            // Tier 3 — Interactive Radar (4×3 / 5×3 or 2×3)
+            // Tier 3 — Interactive Radar (3×3 / 4×3 / 5×3)
             else -> {
                 Tier3InteractiveRadarContent(context = context, game = game, data = data, sizeClass = sizeClass)
             }
@@ -278,42 +344,28 @@ private fun ColumnScope.Tier1CompactContent(
     val selected = data.shotState.selectedShot
     val openGame = openGameDetailAction(context, game.id, data.league)
 
-    // Mini score header
     Row(
         modifier = GlanceModifier.fillMaxWidth().padding(bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (game.status.isLive) {
-            Box(
-                modifier = GlanceModifier
-                    .background(LiveBadgeColorProvider)
-                    .cornerRadius(6.dp)
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                    .clickable(actionRunCallback<CycleWidgetLeagueAction>())
-            ) {
-                Text(
-                    text = game.livePeriodLabel(),
-                    style = TextStyle(color = OnLiveBadgeColorProvider, fontSize = 8.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
-                )
-            }
-            Spacer(GlanceModifier.width(4.dp))
-        } else {
-            Box(
-                modifier = GlanceModifier
-                    .background(GlanceTheme.colors.primaryContainer)
-                    .cornerRadius(6.dp)
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                    .clickable(actionRunCallback<CycleWidgetLeagueAction>())
-            ) {
-                Text(
-                    text = data.league.displayName,
-                    style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer, fontSize = 8.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
-                )
-            }
-            Spacer(GlanceModifier.width(4.dp))
+        Box(
+            modifier = GlanceModifier
+                .background(if (game.status.isLive) LiveBadgeColorProvider else GlanceTheme.colors.primaryContainer)
+                .cornerRadius(6.dp)
+                .padding(horizontal = 5.dp, vertical = 2.dp)
+                .clickable(actionRunCallback<CycleWidgetLeagueAction>())
+        ) {
+            Text(
+                text = if (game.status.isLive) game.livePeriodLabel() else data.league.displayName,
+                style = TextStyle(
+                    color = if (game.status.isLive) OnLiveBadgeColorProvider else GlanceTheme.colors.onPrimaryContainer,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 1
+            )
         }
+        Spacer(GlanceModifier.width(4.dp))
         val scoreLine = if (game.homeScore != null && game.awayScore != null) {
             "${game.homeTeamCode} ${game.homeScore}–${game.awayScore} ${game.awayTeamCode}"
         } else {
@@ -325,14 +377,14 @@ private fun ColumnScope.Tier1CompactContent(
             maxLines = 1,
             modifier = GlanceModifier.defaultWeight().clickable(openGame)
         )
-        RefreshIconButton(size = 20.dp)
+        RefreshIconButton(size = 22.dp)
     }
 
-    // Animated Rink/Cage ViewFlipper
     Box(
         modifier = GlanceModifier
             .fillMaxWidth()
             .defaultWeight()
+            .background(RinkCanvasBgColorProvider)
             .cornerRadius(12.dp)
             .clickable(openGame)
     ) {
@@ -340,15 +392,16 @@ private fun ColumnScope.Tier1CompactContent(
             context = context,
             game = game,
             data = data,
-            widthPx = 240,
-            heightPx = 120
+            widthPx = 220,
+            heightPx = 110
         )
     }
 
-    // 1-line shot footer
     Spacer(GlanceModifier.height(4.dp))
     Row(
-        modifier = GlanceModifier.fillMaxWidth().clickable(actionRunCallback<StepShotAction>(actionParametersOf(STEP_DELTA_KEY to 1))),
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .clickable(actionRunCallback<StepShotAction>(actionParametersOf(STEP_DELTA_KEY to 1))),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selected != null) {
@@ -400,7 +453,6 @@ private fun ColumnScope.Tier2WideSplitContent(
 
     Spacer(GlanceModifier.height(4.dp))
 
-    // Side-by-side split: Animated Rink (left) + Goal Cage or Shot Callout Card (right)
     val hasCagePanel = selected?.goalCageTarget != null
     Row(
         modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
@@ -410,6 +462,7 @@ private fun ColumnScope.Tier2WideSplitContent(
             modifier = GlanceModifier
                 .defaultWeight()
                 .fillMaxHeight()
+                .background(RinkCanvasBgColorProvider)
                 .cornerRadius(12.dp)
                 .clickable(openGame)
         ) {
@@ -417,64 +470,63 @@ private fun ColumnScope.Tier2WideSplitContent(
                 context = context,
                 game = game,
                 data = data,
-                widthPx = 250,
-                heightPx = 125,
-                auxWidthPx = if (hasCagePanel) 140 else 0,
-                auxHeightPx = if (hasCagePanel) 100 else 0
+                widthPx = 220,
+                heightPx = 110,
+                auxWidthPx = if (hasCagePanel) 130 else 0,
+                auxHeightPx = if (hasCagePanel) 90 else 0
             )
         }
         Spacer(GlanceModifier.width(8.dp))
 
         if (hasCagePanel && selected != null) {
-            // Dedicated Goal-Cage Landing Panel for games with verified 2D net coordinates (e.g. EHL)
             Column(
                 modifier = GlanceModifier
-                    .width(if (sizeClass.isExpandedWidth) 136.dp else 112.dp)
+                    .width(if (sizeClass.isExpandedWidth) 134.dp else 112.dp)
                     .fillMaxHeight()
                     .background(GlanceTheme.colors.surfaceVariant)
                     .cornerRadius(12.dp)
                     .padding(5.dp)
-                    .clickable(openGame)
             ) {
                 val cageBmp = WidgetShotFrameRenderer.renderGoalCageLandingBitmap(
                     event = selected,
-                    widthPx = 140,
-                    heightPx = 100,
+                    widthPx = 130,
+                    heightPx = 90,
                     impactPulse = 0.95f,
                     isDark = data.isDark
                 )
-                Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight().cornerRadius(8.dp)) {
-                    StaticBitmapHost(context = context, bitmap = cageBmp)
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .defaultWeight()
+                        .background(RinkCanvasBgColorProvider)
+                        .cornerRadius(8.dp)
+                        .clickable(openGame)
+                ) {
+                    StaticBitmapHost(bitmap = cageBmp)
                 }
                 Spacer(GlanceModifier.height(3.dp))
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "‹",
-                        style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                        modifier = GlanceModifier
-                            .padding(horizontal = 4.dp)
-                            .clickable(actionRunCallback<StepShotAction>(actionParametersOf(STEP_DELTA_KEY to -1)))
+                    ControlChip(
+                        label = "‹",
+                        onClick = actionRunCallback<StepShotAction>(actionParametersOf(STEP_DELTA_KEY to -1))
                     )
+                    Spacer(GlanceModifier.defaultWeight())
                     Text(
                         text = "${data.shotState.selectedIndex + 1}/${data.shotState.visibleShots.size}",
                         style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        modifier = GlanceModifier.defaultWeight()
+                        maxLines = 1
                     )
-                    Text(
-                        text = "›",
-                        style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                        modifier = GlanceModifier
-                            .padding(horizontal = 4.dp)
-                            .clickable(actionRunCallback<StepShotAction>(actionParametersOf(STEP_DELTA_KEY to 1)))
+                    Spacer(GlanceModifier.defaultWeight())
+                    ControlChip(
+                        label = "›",
+                        onClick = actionRunCallback<StepShotAction>(actionParametersOf(STEP_DELTA_KEY to 1))
                     )
                 }
             }
         } else {
-            // Shot Callout + SOG Card for SHL / NHL / Liiga (honest, no fabricated cage)
             Column(
                 modifier = GlanceModifier
                     .width(if (sizeClass.isExpandedWidth) 132.dp else 108.dp)
@@ -564,11 +616,11 @@ private fun ColumnScope.Tier3InteractiveRadarContent(
 
     Spacer(GlanceModifier.height(5.dp))
 
-    // Large Animated Rink/Cage ViewFlipper
     Box(
         modifier = GlanceModifier
             .fillMaxWidth()
             .defaultWeight()
+            .background(RinkCanvasBgColorProvider)
             .cornerRadius(14.dp)
             .clickable(openGame)
     ) {
@@ -576,8 +628,8 @@ private fun ColumnScope.Tier3InteractiveRadarContent(
             context = context,
             game = game,
             data = data,
-            widthPx = 300,
-            heightPx = 150
+            widthPx = 240,
+            heightPx = 120
         )
     }
 
@@ -613,11 +665,11 @@ private fun ColumnScope.Tier4FullHubContent(
 
     Spacer(GlanceModifier.height(5.dp))
 
-    // Animated Rink / Goal-Cage Hero
     Box(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .height(if (sizeClass.isExpandedWidth) 136.dp else 120.dp)
+            .height(if (sizeClass.isExpandedWidth) 122.dp else 108.dp)
+            .background(RinkCanvasBgColorProvider)
             .cornerRadius(14.dp)
             .clickable(openGame)
     ) {
@@ -625,10 +677,10 @@ private fun ColumnScope.Tier4FullHubContent(
             context = context,
             game = game,
             data = data,
-            widthPx = 280,
-            heightPx = 140,
-            auxWidthPx = if (showHeatmap) 130 else 0,
-            auxHeightPx = if (showHeatmap) 82 else 0
+            widthPx = 240,
+            heightPx = 120,
+            auxWidthPx = if (showHeatmap) 120 else 0,
+            auxHeightPx = if (showHeatmap) 76 else 0
         )
     }
 
@@ -641,32 +693,32 @@ private fun ColumnScope.Tier4FullHubContent(
         data = data,
         compact = sizeClass.isCompactWidth
     )
-    Spacer(GlanceModifier.height(6.dp))
+    Spacer(GlanceModifier.height(5.dp))
 
-    // Analytics Strip: Goal-Cage Zone Heatmap (if verified EHL data) OR Shot Outcome Breakdown + SOG
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(GlanceTheme.colors.surfaceVariant)
-            .cornerRadius(12.dp)
+            .cornerRadius(11.dp)
             .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showHeatmap) {
             val heatmapBmp = WidgetShotFrameRenderer.renderGoalCageHeatmapBitmap(
                 shots = data.shotState.allShots,
-                widthPx = 130,
-                heightPx = 82,
+                widthPx = 120,
+                heightPx = 76,
                 isDark = data.isDark
             )
             Box(
                 modifier = GlanceModifier
-                    .width(96.dp)
-                    .height(60.dp)
+                    .width(92.dp)
+                    .height(56.dp)
+                    .background(RinkCanvasBgColorProvider)
                     .cornerRadius(8.dp)
                     .clickable(openGame)
             ) {
-                StaticBitmapHost(context = context, bitmap = heatmapBmp)
+                StaticBitmapHost(bitmap = heatmapBmp)
             }
             Spacer(GlanceModifier.width(8.dp))
         }
@@ -687,9 +739,8 @@ private fun ColumnScope.Tier4FullHubContent(
         }
     }
 
-    Spacer(GlanceModifier.height(6.dp))
+    Spacer(GlanceModifier.height(5.dp))
 
-    // Scrollable Recent Shots & Goals Ticker (tapping any shot animates it in the widget!)
     val recentShots = data.shotState.visibleShots.asReversed().take(8)
     if (recentShots.isNotEmpty()) {
         LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
@@ -769,12 +820,11 @@ private fun ScoreboardHeaderRow(
         modifier = GlanceModifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // League switcher badge
         Box(
             modifier = GlanceModifier
                 .background(if (game.status.isLive) LiveBadgeColorProvider else GlanceTheme.colors.primaryContainer)
                 .cornerRadius(7.dp)
-                .padding(horizontal = 5.dp, vertical = 2.dp)
+                .padding(horizontal = 6.dp, vertical = 3.dp)
                 .clickable(actionRunCallback<CycleWidgetLeagueAction>()),
             contentAlignment = Alignment.Center
         ) {
@@ -790,7 +840,6 @@ private fun ScoreboardHeaderRow(
         }
         Spacer(GlanceModifier.width(5.dp))
 
-        // Home crest + code (tap -> Team Profile)
         Row(
             modifier = GlanceModifier.clickable(openTeamProfileAction(context, data.league, game.homeTeamCode)),
             verticalAlignment = Alignment.CenterVertically
@@ -806,7 +855,6 @@ private fun ScoreboardHeaderRow(
             )
         }
 
-        // Score (tap -> Match Center)
         val scoreStr = if (game.homeScore != null && game.awayScore != null) {
             " ${game.homeScore}–${game.awayScore} "
         } else {
@@ -819,7 +867,6 @@ private fun ScoreboardHeaderRow(
             modifier = GlanceModifier.clickable(openGameDetailAction(context, game.id, data.league))
         )
 
-        // Away code + crest (tap -> Team Profile)
         Row(
             modifier = GlanceModifier.clickable(openTeamProfileAction(context, data.league, game.awayTeamCode)),
             verticalAlignment = Alignment.CenterVertically
@@ -843,7 +890,7 @@ private fun ScoreboardHeaderRow(
                 modifier = GlanceModifier
                     .background(if (active) FastLiveActiveColorProvider else GlanceTheme.colors.secondaryContainer)
                     .cornerRadius(7.dp)
-                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
                     .clickable(actionRunCallback<ToggleLiveFastModeAction>()),
                 contentAlignment = Alignment.Center
             ) {
@@ -868,7 +915,7 @@ private fun ScoreboardHeaderRow(
             Spacer(GlanceModifier.width(4.dp))
         }
 
-        RefreshIconButton(size = 22.dp)
+        RefreshIconButton(size = 24.dp)
     }
 }
 
@@ -942,6 +989,7 @@ private fun InteractiveControlStrip(
     ) {
         ControlChip(
             label = "‹",
+            wideTouch = true,
             onClick = actionRunCallback<StepShotAction>(actionParametersOf(STEP_DELTA_KEY to -1))
         )
         Spacer(GlanceModifier.width(4.dp))
@@ -953,6 +1001,7 @@ private fun InteractiveControlStrip(
         Spacer(GlanceModifier.width(4.dp))
         ControlChip(
             label = "›",
+            wideTouch = true,
             onClick = actionRunCallback<StepShotAction>(actionParametersOf(STEP_DELTA_KEY to 1))
         )
         Spacer(GlanceModifier.width(6.dp))
@@ -961,9 +1010,10 @@ private fun InteractiveControlStrip(
             highlighted = data.widgetState.filterMode == ShotFilterMode.GOALS_ONLY,
             onClick = actionRunCallback<ToggleShotFilterAction>()
         )
-        Spacer(GlanceModifier.width(4.dp))
+        Spacer(GlanceModifier.width(5.dp))
         ControlChip(
             label = if (data.widgetState.isPlaying) "❚❚" else "▶",
+            wideTouch = true,
             onClick = actionRunCallback<ToggleShotAnimationAction>()
         )
         Spacer(GlanceModifier.defaultWeight())
@@ -1005,7 +1055,7 @@ private fun ShotCanvasHost(
             heightPx = heightPx,
             isDark = data.isDark
         )
-        StaticBitmapHost(context = context, bitmap = emptyBmp)
+        StaticBitmapHost(bitmap = emptyBmp)
         return
     }
 
@@ -1020,7 +1070,7 @@ private fun ShotCanvasHost(
             heightPx = heightPx,
             isDark = data.isDark
         )
-        StaticBitmapHost(context = context, bitmap = staticBmp)
+        StaticBitmapHost(bitmap = staticBmp)
         return
     }
 
@@ -1055,11 +1105,13 @@ private fun ShotCanvasHost(
 }
 
 @Composable
-private fun StaticBitmapHost(context: Context, bitmap: Bitmap) {
-    val rv = RemoteViews(context.packageName, R.layout.widget_shot_static).apply {
-        setImageViewBitmap(R.id.shot_static_image, bitmap)
-    }
-    AndroidRemoteViews(remoteViews = rv, modifier = GlanceModifier.fillMaxSize())
+private fun StaticBitmapHost(bitmap: Bitmap) {
+    Image(
+        provider = ImageProvider(bitmap),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = GlanceModifier.fillMaxSize()
+    )
 }
 
 @Composable
@@ -1094,13 +1146,17 @@ private fun ShotOutcomePill(event: PlayByPlayEvent, compact: Boolean) {
 private fun ControlChip(
     label: String,
     highlighted: Boolean = false,
+    wideTouch: Boolean = false,
     onClick: androidx.glance.action.Action
 ) {
     Box(
         modifier = GlanceModifier
             .background(if (highlighted) GlanceTheme.colors.primary else GlanceTheme.colors.secondaryContainer)
-            .cornerRadius(8.dp)
-            .padding(horizontal = 7.dp, vertical = 3.dp)
+            .cornerRadius(9.dp)
+            .padding(
+                horizontal = if (wideTouch) 11.dp else 8.dp,
+                vertical = if (wideTouch) 4.dp else 4.dp
+            )
             .clickable(onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -1108,7 +1164,7 @@ private fun ControlChip(
             text = label,
             style = TextStyle(
                 color = if (highlighted) GlanceTheme.colors.onPrimary else GlanceTheme.colors.onSecondaryContainer,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             ),
             maxLines = 1
@@ -1125,9 +1181,24 @@ class StepShotAction : ActionCallback {
         val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
         val prefs = container.preferencesRepository.getPreferences()
         val league = container.preferencesRepository.getLeagueForWidget(widgetId) ?: prefs.selectedLeague
+        val pinnedTeam = container.preferencesRepository.getSpotlightTeamForWidget(widgetId)
         val widgetState = container.preferencesRepository.getLiveShotWidgetState(widgetId)
-        val gameId = widgetState.lastSeenGameId ?: return
+
+        var games = container.liveShotCacheStore.getLeagueGamesInMemory(league)
+        if (games.isEmpty()) {
+            games = container.repository.getGamesSnapshot(league)
+            container.liveShotCacheStore.putLeagueGames(league, games)
+        }
+        val cachedIds = container.liveShotCacheStore.cachedGameIdsWithShots(league)
+        val targetGame = LiveShotSelector.selectTargetGame(
+            games = games,
+            pinnedTeamCode = pinnedTeam,
+            favoriteTeamCode = prefs.favoriteTeamFor(league),
+            cachedGameIdsWithShots = cachedIds
+        )?.game
+        val gameId = targetGame?.id ?: widgetState.lastSeenGameId ?: return
         val snapshot = container.liveShotCacheStore.get(league, gameId) ?: return
+
         val shotState = LiveShotSelector.resolveShotState(
             events = snapshot.toPlayByPlayEvents(),
             filterMode = widgetState.filterMode,
@@ -1141,7 +1212,11 @@ class StepShotAction : ActionCallback {
             delta = delta
         ) ?: return
         container.preferencesRepository.updateLiveShotWidgetState(widgetId) {
-            it.copy(selectedEventId = nextId)
+            it.copy(
+                lastSeenGameId = gameId,
+                lastSeenShotCount = snapshot.shots.size,
+                selectedEventId = nextId
+            )
         }
         LiveShotWidget().update(context, glanceId)
     }

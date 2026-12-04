@@ -182,11 +182,20 @@ class CycleWidgetLeagueAction : androidx.glance.appwidget.action.ActionCallback 
             current
         }
         container.preferencesRepository.setLeagueForWidget(appWidgetId, next)
-        if (container.repository.getGamesSnapshot(next).isEmpty()) {
+        container.preferencesRepository.updateLiveShotWidgetState(appWidgetId) { cur ->
+            cur.copy(selectedEventId = null, lastSeenGameId = null, lastSeenShotCount = -1)
+        }
+        var games = container.repository.getGamesSnapshot(next)
+        if (games.isEmpty()) {
             val res = container.repository.syncLeague(next)
             if (res is com.puckwidget.app.data.SyncResult.Success) {
                 container.teamLogoCache.prefetchLogos(res.teams)
             }
+            games = container.repository.getGamesSnapshot(next)
+        }
+        container.liveShotCacheStore.putLeagueGames(next, games)
+        runCatching {
+            com.puckwidget.app.sync.LiveShotSyncHelper.syncActiveShotWidgets(context)
         }
         WidgetUpdater.updateAllWidgets(context)
     }

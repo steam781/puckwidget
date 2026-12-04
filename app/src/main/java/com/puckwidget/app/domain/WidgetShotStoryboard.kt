@@ -10,7 +10,7 @@ enum class StoryboardFrameKind {
     GOAL_CAGE_REVEAL,
     GOAL_CAGE_HOLD,
     CREASE_OUTCOME_REVEAL,
-    CREASE_OUTCOME_HOLD
+    FULL_RINK_RECAP
 }
 
 data class StoryboardFrameSpec(
@@ -20,7 +20,8 @@ data class StoryboardFrameSpec(
     val puckProgress: Float,
     val impactPulse: Float,
     val showOutcomeBanner: Boolean,
-    val isGoalCageView: Boolean
+    val isGoalCageView: Boolean,
+    val showFullTrajectoryLine: Boolean = false
 )
 
 /**
@@ -30,13 +31,14 @@ data class StoryboardFrameSpec(
 object WidgetShotStoryboard {
 
     const val FRAME_COUNT = 6
-    const val MAX_SAFE_BINDER_BYTES = 700_000
+    const val MAX_SAFE_BINDER_BYTES = 450_000
     const val RGB_565_BYTES_PER_PIXEL = 2
 
     /**
      * Builds the 6-keyframe storyboard for [featuredShot].
-     * Strictly enforces anti-fabrication: Goal-Cage reveal/hold frames are emitted
-     * ONLY when [featuredShot.goalCageTarget] != null (e.g., Norwegian EHL).
+     * Every frame advances visibly (release -> glide -> mid-flight -> impact -> reveal -> recap/hold)
+     * and strictly enforces anti-fabrication: Goal-Cage frames are emitted ONLY when
+     * [featuredShot.goalCageTarget] != null (e.g., Norwegian EHL).
      */
     fun buildStoryboard(featuredShot: PlayByPlayEvent): List<StoryboardFrameSpec> {
         val hasVerifiedGoalCage = featuredShot.goalCageTarget != null
@@ -48,13 +50,14 @@ object WidgetShotStoryboard {
                 puckProgress = 0.00f,
                 impactPulse = 0.0f,
                 showOutcomeBanner = false,
-                isGoalCageView = false
+                isGoalCageView = false,
+                showFullTrajectoryLine = true
             ),
             StoryboardFrameSpec(
                 index = 1,
                 kind = StoryboardFrameKind.ZOOM_RELEASE,
-                cameraZoom = 1.55f,
-                puckProgress = 0.24f,
+                cameraZoom = 1.30f,
+                puckProgress = 0.28f,
                 impactPulse = 0.0f,
                 showOutcomeBanner = false,
                 isGoalCageView = false
@@ -62,8 +65,8 @@ object WidgetShotStoryboard {
             StoryboardFrameSpec(
                 index = 2,
                 kind = StoryboardFrameKind.MID_FLIGHT,
-                cameraZoom = 2.05f,
-                puckProgress = 0.58f,
+                cameraZoom = 1.62f,
+                puckProgress = 0.62f,
                 impactPulse = 0.0f,
                 showOutcomeBanner = false,
                 isGoalCageView = false
@@ -71,29 +74,30 @@ object WidgetShotStoryboard {
             StoryboardFrameSpec(
                 index = 3,
                 kind = StoryboardFrameKind.CREASE_IMPACT,
-                cameraZoom = 2.35f,
+                cameraZoom = 1.95f,
                 puckProgress = 1.00f,
-                impactPulse = 0.85f,
+                impactPulse = 0.90f,
                 showOutcomeBanner = false,
                 isGoalCageView = false
             ),
             StoryboardFrameSpec(
                 index = 4,
                 kind = if (hasVerifiedGoalCage) StoryboardFrameKind.GOAL_CAGE_REVEAL else StoryboardFrameKind.CREASE_OUTCOME_REVEAL,
-                cameraZoom = 2.35f,
+                cameraZoom = 1.95f,
                 puckProgress = 1.00f,
-                impactPulse = 1.00f,
+                impactPulse = if (hasVerifiedGoalCage) 0.55f else 0.75f,
                 showOutcomeBanner = true,
                 isGoalCageView = hasVerifiedGoalCage
             ),
             StoryboardFrameSpec(
                 index = 5,
-                kind = if (hasVerifiedGoalCage) StoryboardFrameKind.GOAL_CAGE_HOLD else StoryboardFrameKind.CREASE_OUTCOME_HOLD,
-                cameraZoom = 2.35f,
+                kind = if (hasVerifiedGoalCage) StoryboardFrameKind.GOAL_CAGE_HOLD else StoryboardFrameKind.FULL_RINK_RECAP,
+                cameraZoom = 1.00f,
                 puckProgress = 1.00f,
-                impactPulse = 0.45f,
+                impactPulse = if (hasVerifiedGoalCage) 1.00f else 0.50f,
                 showOutcomeBanner = true,
-                isGoalCageView = hasVerifiedGoalCage
+                isGoalCageView = hasVerifiedGoalCage,
+                showFullTrajectoryLine = !hasVerifiedGoalCage
             )
         )
     }
@@ -132,14 +136,14 @@ object WidgetShotStoryboard {
         auxWidthPx: Int = 0,
         auxHeightPx: Int = 0
     ): Pair<Int, Int> {
-        var w = requestedWidthPx.coerceIn(140, 320)
-        var h = requestedHeightPx.coerceIn(70, 180)
+        var w = requestedWidthPx.coerceIn(140, 260)
+        var h = requestedHeightPx.coerceIn(70, 140)
         val auxBytes = if (auxWidthPx > 0 && auxHeightPx > 0) {
             auxWidthPx * auxHeightPx * RGB_565_BYTES_PER_PIXEL
         } else {
             0
         }
-        val budgetForFrames = (MAX_SAFE_BINDER_BYTES - auxBytes).coerceAtLeast(180_000)
+        val budgetForFrames = (MAX_SAFE_BINDER_BYTES - auxBytes).coerceAtLeast(160_000)
         val currentBytes = w * h * RGB_565_BYTES_PER_PIXEL * frameCount.coerceAtLeast(1)
         if (currentBytes > budgetForFrames) {
             val scale = kotlin.math.sqrt(budgetForFrames.toFloat() / currentBytes.toFloat())

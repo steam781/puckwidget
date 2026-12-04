@@ -58,6 +58,7 @@ object LiveShotSyncHelper {
                 container.repository.syncLeague(league)
                 games = container.repository.getGamesSnapshot(league)
             }
+            container.liveShotCacheStore.putLeagueGames(league, games)
 
             val cachedIds = container.liveShotCacheStore.cachedGameIdsWithShots(league)
             val pick = LiveShotSelector.selectTargetGame(
@@ -112,6 +113,7 @@ object LiveShotSyncHelper {
             }
         }
 
+        container.liveShotCacheStore.notifyUpdated()
         return LiveShotSyncReport(
             hasActiveWidgets = true,
             anyLiveGame = anyLive,

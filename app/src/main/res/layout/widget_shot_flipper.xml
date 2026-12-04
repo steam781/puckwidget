@@ -4,9 +4,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:autoStart="true"
-    android:flipInterval="340"
-    android:inAnimation="@android:anim/fade_in"
-    android:outAnimation="@android:anim/fade_out">
+    android:clipChildren="true"
+    android:clipToPadding="true"
+    android:flipInterval="480">
 
     <ImageView
         android:id="@+id/shot_frame_0"

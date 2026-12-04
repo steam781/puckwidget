@@ -53,7 +53,9 @@ class WidgetShotStoryboardTest {
         assertEquals(6, shlFrames.size)
         assertTrue(shlFrames.none { it.isGoalCageView })
         assertEquals(StoryboardFrameKind.CREASE_OUTCOME_REVEAL, shlFrames[4].kind)
-        assertEquals(StoryboardFrameKind.CREASE_OUTCOME_HOLD, shlFrames[5].kind)
+        assertEquals(StoryboardFrameKind.FULL_RINK_RECAP, shlFrames[5].kind)
+        assertTrue(shlFrames[0].showFullTrajectoryLine)
+        assertTrue(shlFrames[5].showFullTrajectoryLine)
     }
 
     @Test

@@ -60,6 +60,12 @@ interface PreferencesStore {
     suspend fun setLeagueForWidget(appWidgetId: Int, leagueId: LeagueId)
     suspend fun getPinnedWidgetLeagues(): Set<LeagueId>
     suspend fun getLiveShotWidgetState(appWidgetId: Int): LiveShotWidgetState = LiveShotWidgetState()
+    fun observeLiveShotWidgetState(appWidgetId: Int): Flow<LiveShotWidgetState> =
+        kotlinx.coroutines.flow.flowOf(LiveShotWidgetState())
+    fun observeWidgetLeague(appWidgetId: Int): Flow<LeagueId?> =
+        kotlinx.coroutines.flow.flowOf(null)
+    fun observeSpotlightTeamForWidget(appWidgetId: Int): Flow<String?> =
+        kotlinx.coroutines.flow.flowOf(null)
     suspend fun updateLiveShotWidgetState(
         appWidgetId: Int,
         transform: (LiveShotWidgetState) -> LiveShotWidgetState
@@ -222,17 +228,30 @@ class UserPreferencesRepository(
         }.toSet()
     }
 
-    override suspend fun getLiveShotWidgetState(appWidgetId: Int): LiveShotWidgetState {
-        val prefs = dataStore.data.first()
-        return LiveShotWidgetState(
-            filterMode = ShotFilterMode.fromCode(prefs[Keys.liveShotFilter(appWidgetId)]),
-            isPlaying = prefs[Keys.liveShotPlaying(appWidgetId)] ?: true,
-            selectedEventId = prefs[Keys.liveShotEventId(appWidgetId)]?.takeIf { it.isNotBlank() },
-            lastSeenGameId = prefs[Keys.liveShotGameId(appWidgetId)]?.takeIf { it.isNotBlank() },
-            lastSeenShotCount = prefs[Keys.liveShotCount(appWidgetId)] ?: -1,
-            liveFastModeEnabled = prefs[Keys.liveShotFastMode(appWidgetId)] ?: false
-        )
-    }
+    override fun observeLiveShotWidgetState(appWidgetId: Int): Flow<LiveShotWidgetState> =
+        dataStore.data.map { prefs ->
+            LiveShotWidgetState(
+                filterMode = ShotFilterMode.fromCode(prefs[Keys.liveShotFilter(appWidgetId)]),
+                isPlaying = prefs[Keys.liveShotPlaying(appWidgetId)] ?: true,
+                selectedEventId = prefs[Keys.liveShotEventId(appWidgetId)]?.takeIf { it.isNotBlank() },
+                lastSeenGameId = prefs[Keys.liveShotGameId(appWidgetId)]?.takeIf { it.isNotBlank() },
+                lastSeenShotCount = prefs[Keys.liveShotCount(appWidgetId)] ?: -1,
+                liveFastModeEnabled = prefs[Keys.liveShotFastMode(appWidgetId)] ?: false
+            )
+        }
+
+    override fun observeWidgetLeague(appWidgetId: Int): Flow<LeagueId?> =
+        dataStore.data.map { prefs ->
+            prefs[Keys.widgetLeague(appWidgetId)]?.takeIf { it.isNotBlank() }?.let { LeagueId.fromCode(it) }
+        }
+
+    override fun observeSpotlightTeamForWidget(appWidgetId: Int): Flow<String?> =
+        dataStore.data.map { prefs ->
+            prefs[Keys.spotlightWidgetTeam(appWidgetId)]?.takeIf { it.isNotBlank() }
+        }
+
+    override suspend fun getLiveShotWidgetState(appWidgetId: Int): LiveShotWidgetState =
+        observeLiveShotWidgetState(appWidgetId).first()
 
     override suspend fun updateLiveShotWidgetState(
         appWidgetId: Int,
